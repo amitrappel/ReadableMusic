@@ -2,7 +2,6 @@
 
 import json
 import os
-import zipfile
 from dataclasses import asdict
 from pathlib import Path
 
@@ -10,24 +9,37 @@ import music21 as m21
 import pypdfium2 as pdfium
 
 from . import audiveris
-from .clefs import fix_clefs
 from .chords import add_chords, text_chords
-from .cleanup import blank_outside_music, music_band, whiten
+from .clefs import fix_clefs
 from .engrave import line_breaks
 from .fresh import poor, read_fresh
-from .lyrics import clean_lyrics, drop_stray_lines
 from .ocr import read_scan_text, repair_hebrew_credits
-from .pages import load_pages, save_tiff, uploaded_interline
-from .progress import Step
-from .pagetext import (CREDITS, Bounds, Item, add_directions, drop_repeated_text, measure_places, read_page_text,
-                       stacked_names, write_page_text)
+from .pages import (
+    blank_outside_music,
+    load_pages,
+    music_band,
+    save_tiff,
+    staff_evidence,
+    uploaded_interline,
+    whiten,
+)
+from .pagetext import (
+    CREDITS,
+    Bounds,
+    Item,
+    add_directions,
+    drop_repeated_text,
+    measure_places,
+    read_page_text,
+    stacked_names,
+    write_page_text,
+)
 from .parts import merge_parts, standardize_names
+from .pdf import fix_symbols, fix_text, has_text
+from .progress import Step
 from .reader import beam, open_endings, page_systems, read_again
-from .scale import staff_evidence
 from .staves import print_accidentals
-from .symbols import fix_symbols
-from .textlayer import fix_text, has_text
-from .tidy import tidy
+from .tidy import clean_lyrics, drop_stray_lines, tidy
 from .vision import Reading, ask, correct
 
 MIN_STAFF_SHARE = 0.1  # pages with less staff evidence than this share of the best page may hold no music
@@ -57,8 +69,7 @@ def _read_text(source: Path, pages: list, interline: float) -> list[Item]:
 
 def _measures(mxl: Path) -> int:
     """How many measures the first part of a compressed MusicXML file has."""
-    with zipfile.ZipFile(mxl) as z:
-        xml = z.read(next(n for n in z.namelist() if n.endswith(".xml") and not n.startswith("META-INF"))).decode()
+    xml = audiveris.read_mxl(mxl)[1]
     return xml[:xml.find("</part>")].count("<measure ")
 
 

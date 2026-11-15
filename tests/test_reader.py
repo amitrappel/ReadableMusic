@@ -1,12 +1,25 @@
 import xml.etree.ElementTree as ET
 
 import music21 as m21
-
-from readablemusic.chords import Chord, add_chords, chord_symbol
 from PIL import Image, ImageDraw
 
-from readablemusic.reader import (add_endings, add_repeats, apply, direction, doubts, draft, level, measured,
-                                  parse_event, parse_voice, replace, shared, ties_out, voices_of)
+from readablemusic.chords import Chord, add_chords, chord_symbol
+from readablemusic.reader import (
+    add_endings,
+    add_repeats,
+    apply,
+    direction,
+    doubts,
+    draft,
+    level,
+    measured,
+    parse_event,
+    parse_voice,
+    replace,
+    shared,
+    ties_out,
+    voices_of,
+)
 
 
 def note(pitch, kind, duration, voice="1", chord=False, lyric=None, tie=None, extra=""):

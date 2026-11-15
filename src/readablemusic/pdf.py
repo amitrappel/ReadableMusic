@@ -1,27 +1,51 @@
-"""Correct accidentals and ties with the vector drawing of PDFs exported from notation software.
+"""What a PDF exported from notation software holds for sure: its text and its drawing.
 
-Notation programs print music symbols as characters of a music font and draw ties as
-filled curves. Audiveris reads the rendered page and misses some of them: an accidental
-that touches a lyric is taken into the text, and a tie that runs along a staff line is
-lost with it. Each accidental character is matched to the notehead to its right at the
-height of its origin, and each flat curve to the noteheads at its ends; what Audiveris
-lacks or misread is written into its project (.omr), which is then exported again (see
-audiveris.export). A tie across a system break is drawn in two halves, which are paired
-by part and pitch.
+Its text layer gives the characters of the page (text_chars), which pagetext.py and
+chords.py also read, and of each the font: some programs draw notes as text in a music font.
 
-Fonts: Finale's Maestro and the fonts that copy its layout (notehead 'œ', sharp '#'), and
-SMuFL fonts (Leland, Bravura, Finale Maestro). MuseScore 2 and LilyPond fonts are not read.
+Audiveris reads the rendered page and keeps what it recognised in its project (.omr), each
+item with its box in page pixels; the PDF corrects that project, which is then exported
+again (see audiveris.export). Sheet n of the project must be page n of the PDF.
+
+- Text (fix_text): the PDF text inside a lyric syllable's or word's box (part names,
+  directions) replaces the OCR'd value. A syllable takes its whole word, though OCR may
+  have boxed only part of it, and a word taken for a verse number becomes a syllable of the
+  chord above it. Lyric syllables with no text under them (symbols read as text) are
+  removed; text that Audiveris did not detect at all is not added.
+- Symbols (fix_symbols): notation programs print accidentals as characters of a music font
+  and draw ties as filled curves. Audiveris misses some of them: an accidental that touches
+  a lyric is taken into the text, and a tie that runs along a staff line is lost with it.
+  Each accidental character is matched to the notehead to its right at the height of its
+  origin, and each flat curve to the noteheads at its ends; what Audiveris lacks or misread
+  is written into its project. A tie across a system break is drawn in two halves, which
+  are paired by part and pitch. Fonts: Finale's Maestro and the fonts that copy its layout
+  (notehead 'œ', sharp '#'), and SMuFL fonts (Leland, Bravura, Finale Maestro). MuseScore 2
+  and LilyPond fonts are not read.
 """
 
 import ctypes
+import html
 import re
-import shutil
-import zipfile
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
+
+from .audiveris import INTERLINE, PICTURE, read_project, sheet_number, write_project
+
+TEXT_ITEM = re.compile(
+    r'(<(?:lyric-item|word) [^>]*?value=")([^"]*)("[^>]*>\s*<bounds x="(\d+)" y="(\d+)" w="(\d+)" h="(\d+)"/>)'
+    r'|<sentence [^>]*?role="(?P<role>\w+)"')
+LYRIC_BOX = re.compile(r'<lyric-item [^>]*?id="(\d+)">\s*<bounds x="(\d+)" y="(\d+)" w="(\d+)" h="(\d+)"/>')
+CHORD_BOX = re.compile(r'<head-chord [^>]*?staff="(\d+)" id="(\d+)">\s*<bounds x="(\d+)" y="\d+" w="(\d+)"')
+PAD = 0.15  # share of the box height by which a character centre may fall outside the box
+SPACE = 0.2  # a gap of this many font heights between letters is a word space
+HYPHENS = "-‐"
+MUSIC_GLYPHS = set("œ˙Œ∑‰")  # Finale-style music fonts map noteheads and rests to these
+DROP = "\x00drop"  # marks a lyric item to remove
+INVISIBLE = 3  # text render mode of the OCR layer that scanners put under a scanned image
 
 FINALE_ACCIDENTALS = {"#": "SHARP", "b": "FLAT", "n": "NATURAL", "Ü": "DOUBLE_SHARP", "º": "DOUBLE_FLAT"}
 FINALE_NOTEHEAD = "œ"
@@ -37,6 +61,182 @@ TIE_REACH = 1.5  # from the end of a tie to its notehead
 TIE_WIDTH = 0.8  # least width of a tie
 STAFF_END = 2.0  # from the end of half a tie to the end of its staff
 FLAT = 0.5  # a tie's height is at most this share of its width
+
+
+class Char(NamedTuple):
+    x0: float
+    x1: float
+    y: float  # centre, downwards from the top of the page
+    size: float  # loose box height; the font size some PDFs report is in other units
+    c: str
+
+    @property
+    def x(self) -> float:
+        return (self.x0 + self.x1) / 2
+
+
+def has_text(pdf_path: Path) -> bool:
+    """Whether the PDF has visible text; a scanner's invisible OCR layer does not count."""
+    pdf = pdfium.PdfDocument(pdf_path)
+    return any(pdfium_c.FPDFTextObj_GetTextRenderMode(obj.raw) != INVISIBLE
+               for n in range(len(pdf)) for obj in pdf[n].get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_TEXT]))
+
+
+def fix_text(omr: Path, pdf_path: Path) -> int:
+    """Rewrite the lyric syllables and words in omr from the PDF's text; return how many changed.
+
+    Sheet n of the project must be page n of the PDF.
+    """
+    pdf = pdfium.PdfDocument(pdf_path)
+    changed = 0
+    renames: dict[str, Counter] = defaultdict(Counter)  # OCR'd part-name word -> PDF text
+    entries = read_project(omr)
+    for e, (info, data) in enumerate(entries):
+        if (n := sheet_number(info.filename)) is not None and n <= len(pdf):
+            xml, k = _fix_sheet(data.decode("utf-8"), pdf[n - 1], renames)
+            entries[e], changed = (info, xml.encode("utf-8")), changed + k
+    for e, (info, data) in enumerate(entries):
+        if info.filename == "book.xml":
+            entries[e] = (info, _rename_parts(data.decode("utf-8"), renames).encode("utf-8"))
+    write_project(omr, entries)
+    return changed
+
+
+def _rename_parts(book: str, renames: dict[str, Counter]) -> str:
+    """Audiveris exports the part names kept in book.xml, not the words on the sheets."""
+    def rename(m: re.Match) -> str:
+        words = html.unescape(m.group(2)).split(" ")
+        words = [renames[w].most_common(1)[0][0] if w in renames else w for w in words]
+        return m.group(1) + html.escape(" ".join(words)) + '"'
+    return re.sub(r'(<(?:logical-part|part) [^>]*?name=")([^"]*)"', rename, book)
+
+
+def _inside(ch: Char, box: tuple[float, float, float, float]) -> bool:
+    x, y, w, h = box
+    pad = h * PAD
+    return x - pad <= ch.x <= x + w + pad and y - pad <= ch.y <= y + h + pad
+
+
+def _whole_words(chars: list[Char], picked: set[int], claimed: set[int]) -> set[int]:
+    """Add the letters that continue the words of the picked ones, unless a syllable has
+    claimed them: OCR leaves a letter out of its box when an accidental touches it.
+
+    A word grows only into its neighbours in text order, so a space ends it even where
+    the words are set closer than SPACE.
+    """
+    todo = list(picked)
+    while todo:
+        j = todo.pop()
+        for i in (j - 1, j + 1):
+            if i in picked or i in claimed or not 0 <= i < len(chars):
+                continue
+            ch, near = chars[i], chars[j]
+            if (ch.c.strip() and ch.c.isprintable() and ch.c not in HYPHENS
+                    and abs(ch.y - near.y) < near.size / 2
+                    and max(ch.x0 - near.x1, near.x0 - ch.x1) < SPACE * max(ch.size, near.size)):
+                picked.add(i)
+                todo.append(i)
+    return picked
+
+
+def _link_syllables(xml: str, items: list[tuple[str, str, float]]) -> str:
+    """Attach syllables to the chord above them; items are (id, staff, centre x in pixels).
+
+    A chord that already has a syllable of the same lyric line keeps it.
+    """
+    interline = int(m.group(1)) if (m := INTERLINE.search(xml)) else 20
+    chords = CHORD_BOX.findall(xml)
+    contains = re.findall(r'<relation source="(\d+)" target="(\d+)">\s*<containment', xml)
+    sung = set(re.findall(r'<relation source="(\d+)" target="(\d+)">\s*<chord-syllable', xml))
+    contains = set(contains)
+    for item, staff, x in items:
+        line = {t for s, t in contains if (s, item) in contains}  # the syllables of its lyric line
+        near = [(abs(int(cx) + int(cw) / 2 - x), cid) for st, cid, cx, cw in chords
+                if st == staff and abs(int(cx) + int(cw) / 2 - x) <= interline
+                and not any((cid, t) in sung for t in line)]
+        if not near:
+            continue
+        chord = min(near)[1]
+        end = xml.index("</relations>", xml.index(f'id="{item}"'))  # the relations of its system
+        xml = (xml[:end] + f'  <relation source="{chord}" target="{item}">\n'
+               f'            <chord-syllable grade="1"/>\n          </relation>\n        ' + xml[end:])
+    return xml
+
+
+def _fix_sheet(xml: str, page: pdfium.PdfPage, renames: dict[str, Counter]) -> tuple[str, int]:
+    width = PICTURE.search(xml)
+    if not width:
+        return xml, 0
+    k = page.get_width() / int(width.group(1))  # PDF points per image pixel
+    chars = text_chars(page)
+    lyric_boxes = [tuple(int(v) * k for v in box) for _, *box in LYRIC_BOX.findall(xml)]
+    claimed = {i for i, ch in enumerate(chars) if any(_inside(ch, b) for b in lyric_boxes)}
+    changed = found = 0
+    role = None  # role of the sentence the following words belong to
+    to_link = []  # words that OCR took for verse numbers, which become syllables
+
+    def replace(m: re.Match) -> str:
+        nonlocal changed, found, role
+        if m.group("role"):
+            role = m.group("role")
+            return m.group(0)
+        old = html.unescape(m.group(2))
+        box = tuple(int(v) * k for v in m.groups()[3:7])
+        picked = {i for i, ch in enumerate(chars) if _inside(ch, box) and ch.c.isprintable()}  # some PDFs hold control characters
+        lyric = m.group(0).startswith("<lyric-item")
+        if lyric and picked:
+            picked = _whole_words(chars, picked, claimed)
+            claimed.update(picked)
+        text = "".join(chars[i].c for i in sorted(picked))
+        if not text.strip() and lyric:
+            return DROP + m.group(0)  # a symbol read as a syllable ('x' for a double sharp)
+        found += 1
+        text = " ".join(text.split()).strip("-‐ ")  # hyphens between syllables are separate items
+        start = m.group(1)
+        ids = re.search(r' staff="(\d+)".*? id="(\d+)"', m.group(0))
+        if lyric and ids and 'kind="Number"' in start and any(c.isalpha() for c in text):
+            start = start.replace('kind="Number"', 'kind="Syllable" syllabic="SINGLE"')
+            to_link.append((ids.group(2), ids.group(1), (box[0] + box[2] / 2) / k))
+        elif not text or text == old:
+            return m.group(0)
+        if role == "PartName" and m.group(0).startswith("<word"):
+            renames[old][text] += 1
+        changed += 1
+        return start + html.escape(text or old) + m.group(3)
+
+    xml = _link_syllables(TEXT_ITEM.sub(replace, xml), to_link)
+    dropped = xml.count(DROP)
+    # Drop the text-less syllables only where the page's lyrics are text: in a PDF mixing
+    # text and scanned pages, a scanned page's syllables have no text under them either.
+    xml = re.sub(rf"\s*{DROP}<lyric-item .*?</lyric-item>", "", xml, flags=re.S) if found > dropped \
+        else xml.replace(DROP, "")
+    return xml, changed + (dropped if found > dropped else 0)
+
+
+def text_chars(page: pdfium.PdfPage) -> list[Char]:
+    """Return the page's characters in text order, without music-font symbols.
+
+    Some notation programs draw notes and accidentals as text in a music font; any font
+    that holds a notehead character, or a private-use one as SMuFL fonts do, is taken to
+    be one.
+    """
+    textpage, height = page.get_textpage(), page.get_height()
+    chars = []
+    for i in range(textpage.count_chars()):
+        _, bottom, _, top = textpage.get_charbox(i)
+        # The loose box spans the advance width and the font's height, the same for all letters.
+        left, low, right, high = textpage.get_charbox(i, loose=True)
+        chars.append((_font(textpage, i), Char(left, right, height - (bottom + top) / 2, high - low,
+                                               textpage.get_text_range(i, 1))))
+    music = {font for font, ch in chars if ch.c in MUSIC_GLYPHS or "" <= ch.c <= ""}
+    return [ch for font, ch in chars if font not in music]
+
+
+def _font(textpage: pdfium.PdfTextPage, i: int) -> bytes:
+    """The name of the font of character i."""
+    name = ctypes.create_string_buffer(128)
+    pdfium_c.FPDFText_GetFontInfo(textpage.raw, i, name, len(name), None)
+    return name.value
 
 
 class Glyph(NamedTuple):
@@ -88,9 +288,7 @@ def accidentals(page: pdfium.PdfPage) -> list[Glyph]:
     textpage, height = page.get_textpage(), page.get_height()
     chars = []
     for i in range(textpage.count_chars()):
-        name = ctypes.create_string_buffer(128)
-        pdfium_c.FPDFText_GetFontInfo(textpage.raw, i, name, len(name), None)
-        chars.append((name.value, i, textpage.get_text_range(i, 1)))
+        chars.append((_font(textpage, i), i, textpage.get_text_range(i, 1)))
     finale = {font for font, _, c in chars if c == FINALE_NOTEHEAD}
     glyphs = []
     for font, i, c in chars:
@@ -329,19 +527,17 @@ def fix_symbols(omr: Path, pdf_path: Path) -> tuple[int, int]:
     """Add or correct accidentals and add ties in omr from the PDF's drawing; return how
     many of each. Sheet n of the project must be page n of the PDF."""
     pdf = pdfium.PdfDocument(pdf_path)
-    with zipfile.ZipFile(omr) as src:
-        entries = [(info, src.read(info)) for info in src.infolist()]
+    entries = read_project(omr)
     sheets: dict[int, _Sheet] = {}
     where: dict[int, int] = {}  # sheet number -> entry
     interlines: dict[int, float] = {}
     halves: list[Half] = []
     fixed_accidentals = fixed_ties = 0
     for e, (info, data) in enumerate(entries):
-        m = re.fullmatch(r"sheet#(\d+)/sheet#\1\.xml", info.filename)
-        if not (m and int(m.group(1)) <= len(pdf)):
+        if (n := sheet_number(info.filename)) is None or n > len(pdf):
             continue
-        n, xml = int(m.group(1)), data.decode("utf-8")
-        width, interline = re.search(r'<picture width="(\d+)"', xml), re.search(r'<interline [^>]*?main="(\d+)"', xml)
+        xml = data.decode("utf-8")
+        width, interline = PICTURE.search(xml), INTERLINE.search(xml)
         if not (width and interline):
             continue
         page = pdf[n - 1]
@@ -357,9 +553,5 @@ def fix_symbols(omr: Path, pdf_path: Path) -> tuple[int, int]:
     for n, sheet in sheets.items():
         entries[where[n]] = (entries[where[n]][0], sheet.result().encode("utf-8"))
     if fixed_accidentals or fixed_ties:
-        tmp = omr.with_suffix(".tmp")
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as dst:
-            for info, data in entries:
-                dst.writestr(info, data)
-        shutil.move(tmp, omr)
+        write_project(omr, entries)
     return fixed_accidentals, fixed_ties

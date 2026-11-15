@@ -1,6 +1,6 @@
 import music21 as m21
 
-from readablemusic.lyrics import clean_text, close_words, drop_stray_lines
+from readablemusic.tidy import clean_text, close_words, drop_stray_lines
 
 
 def test_ligatures_are_split():

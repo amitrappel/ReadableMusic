@@ -73,7 +73,7 @@ def test_the_staves_of_all_systems_are_named_at_once():
             @staticmethod
             def create(**request):
                 Client.request = request
-                return SimpleNamespace(usage=SimpleNamespace(input_tokens=1000, output_tokens=100), content=[
+                return SimpleNamespace(usage=SimpleNamespace(input_tokens=1000, output_tokens=100), stop_reason="end_turn", content=[
                     SimpleNamespace(type="text", text='{"systems": [["Alto 2", "Bass"], ["Alto 2", ""]]}')])
     answers = [answer([("2", "treble", ""), ("ss", "bass", "")], []), answer([("Sop 2", "treble", ""), ("B", "bass", "")], [])]
     image = labels([Image.new("L", (1000, 1400), 255)], [(0, 1000, (60, 100, 900, 500), 0.0), (0, 1000, (60, 700, 900, 1000), 0.0)])

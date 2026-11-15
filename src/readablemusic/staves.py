@@ -16,14 +16,21 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from math import lcm
 
-from .reader import _onsets, _running
-from .reread import _element, _place, key_alters
+from .musicxml import (
+    ACCIDENTAL_OF,
+    SEMITONES,
+    clef_element,
+    element,
+    insert,
+    key_alters,
+    onsets,
+    parse,
+    place,
+    running,
+    several_staves,
+    unparse,
+)
 
-NOTE_ORDER = ["grace", "cue", "chord", "pitch", "unpitched", "rest", "duration", "tie", "instrument", "footnote",
-              "level", "voice", "type", "dot", "accidental", "time-modification", "stem", "notehead",
-              "notehead-text", "staff", "beam", "notations", "lyric", "play", "listen"]
-SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-SIGNS = {-2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp"}
 ITEMS = ("direction", "harmony", "sound", "figured-bass")  # placed by their onset, in no voice
 BEAMED = ("eighth", "16th", "32nd", "64th", "128th")
 TREBLE, BASS, TENOR = ("G", "2", "0"), ("F", "4", "0"), ("G", "2", "-1")
@@ -94,9 +101,9 @@ def groups(voices: list[Voice], count: int) -> list[list[int]]:
 def _unify(root: ET.Element) -> None:
     """One number of divisions a quarter in every measure, so that measures can be joined."""
     parts = root.findall("part")
-    running = [_running(part, "divisions", 1) for part in parts]
-    whole = lcm(*{d for r in running for d in r})
-    for part, divisions in zip(parts, running):
+    each = [running(part, "divisions", 1) for part in parts]
+    whole = lcm(*{d for r in each for d in r})
+    for part, divisions in zip(parts, each):
         for m, d in zip(part.findall("measure"), divisions):
             for el in m.iter():
                 if el.tag in ("duration", "offset") and whole != d:
@@ -105,17 +112,10 @@ def _unify(root: ET.Element) -> None:
                     el.text = str(whole)
 
 
-def _insert(note: ET.Element, el: ET.Element) -> None:
-    """Put el into a note where MusicXML wants it."""
-    rank = NOTE_ORDER.index(el.tag)
-    k = next((k for k, c in enumerate(note) if c.tag in NOTE_ORDER and NOTE_ORDER.index(c.tag) > rank), len(note))
-    note.insert(k, el)
-
-
 def _events(measure: ET.Element) -> dict[str, list[Event]]:
     """The events of each voice of a measure."""
     out: dict[str, list[Event]] = {}
-    for t, el in _onsets(measure):
+    for t, el in onsets(measure):
         if el.tag != "note":
             continue
         voice = el.findtext("voice") or "1"
@@ -142,13 +142,13 @@ def _sounding(first: ET.Element, tone: ET.Element) -> ET.Element:
         for el in note.findall(tag):
             note.remove(el)
         for el in tone.findall(tag):
-            _insert(note, copy.deepcopy(el))
+            insert(note, copy.deepcopy(el))
     notations = note.find("notations")
     for el in [] if notations is None else notations.findall("tied"):
         notations.remove(el)
     if tied := [copy.deepcopy(el) for el in tone.findall("notations/tied")]:
         if notations is None:
-            _insert(note, notations := ET.Element("notations"))
+            insert(note, notations := ET.Element("notations"))
         notations.extend(tied)
     return note
 
@@ -159,7 +159,7 @@ def _tone(el: ET.Element) -> ET.Element:
     for lyric in note.findall("lyric"):
         note.remove(lyric)
     if note.find("chord") is None:
-        _insert(note, ET.Element("chord"))
+        insert(note, ET.Element("chord"))
     for notations in note.findall("notations"):
         for mark in [m for m in notations if m.tag != "tied"]:
             notations.remove(mark)
@@ -198,7 +198,7 @@ def split(measure: ET.Element) -> tuple[list[Event], list[Event]]:
     for t, _, notes in lower:
         if notes[0].find("pitch") is not None and notes[0].find("lyric") is None:
             for lyric in words.get(t, []):
-                _insert(notes[0], copy.deepcopy(lyric))
+                insert(notes[0], copy.deepcopy(lyric))
     for _, _, notes in upper + lower:  # a voice alone shows its rests
         for n in notes:
             if n.find("rest") is not None:
@@ -233,9 +233,9 @@ def _beam_run(run: list[ET.Element], level: int) -> None:
         if end > j:
             for i in range(j, end + 1):
                 kind = "begin" if i == j else "end" if i == end else "continue"
-                _insert(run[i], _beam(kind, level))
+                insert(run[i], _beam(kind, level))
         elif level > 1:
-            _insert(run[j], _beam("forward hook" if j == 0 else "backward hook", level))
+            insert(run[j], _beam("forward hook" if j == 0 else "backward hook", level))
         j = end + 1
     if level < 4 and any(n.findtext("type") in ("16th", "32nd", "64th", "128th")[level - 1:] for n in run):
         _beam_run(run, level + 1)
@@ -271,7 +271,7 @@ def rebeam(events: list[Event], beat: int) -> None:
 def _beats(part: ET.Element) -> list[int]:
     """The divisions in a beat of each measure, for beaming: a dotted quarter in 6/8."""
     out, beats, kind = [], 4, 4
-    divisions = _running(part, "divisions", 1)
+    divisions = running(part, "divisions", 1)
     for m, d in zip(part.findall("measure"), divisions):
         b, k = m.findtext("attributes/time/beats") or "", m.findtext("attributes/time/beat-type") or ""
         if b.isdigit() and k.isdigit():
@@ -283,12 +283,12 @@ def _beats(part: ET.Element) -> list[int]:
 
 def _set_voice(note: ET.Element, voice: str, stem: str | None) -> None:
     if (el := note.find("voice")) is None:
-        _insert(note, el := ET.Element("voice"))
+        insert(note, el := ET.Element("voice"))
     el.text = voice
     for s in note.findall("stem"):
         note.remove(s)
     if stem:
-        _insert(note, _element("stem"))
+        insert(note, element("stem"))
         note.find("stem").text = stem
 
 
@@ -344,13 +344,13 @@ def _lend_words(parts: list[ET.Element], new: list[bool]) -> None:
             continue
         for m, source in zip(part.findall("measure"), above.findall("measure")):
             words: dict[int, list[ET.Element]] = {}
-            for t, el in _onsets(source):
+            for t, el in onsets(source):
                 if el.tag == "note" and el.find("chord") is None and el.find("lyric") is not None:
                     words.setdefault(t, el.findall("lyric"))
-            for t, el in _onsets(m):
+            for t, el in onsets(m):
                 if el.tag == "note" and el.find("chord") is None and el.find("pitch") is not None:
                     for lyric in words.get(t, []):
-                        _insert(el, copy.deepcopy(lyric))
+                        insert(el, copy.deepcopy(lyric))
 
 
 def _number_slurs(part: ET.Element) -> None:
@@ -401,7 +401,7 @@ def _part(voices: list[Voice], top: bool, pid: str) -> ET.Element:
     part = ET.Element("part", id=pid)
     sources = [v.part.findall("measure") for v in voices]
     beats = _beats(voices[0].part)
-    clef = _clef(voices)
+    sign = _clef(voices)
     lines = 0
     built: list[list[dict[str, list[Event]]]] = []  # measure -> voice -> its voices' events
     for k in range(len(sources[0])):
@@ -425,21 +425,18 @@ def _part(voices: list[Voice], top: bool, pid: str) -> ET.Element:
         for barline in source.findall("barline"):
             if barline.get("location") == "left":
                 m.append(copy.deepcopy(barline))
-        attributes = next((copy.deepcopy(el) for t, el in _onsets(source) if el.tag == "attributes" and t == 0), None)
+        attributes = next((copy.deepcopy(el) for t, el in onsets(source) if el.tag == "attributes" and t == 0), None)
         for el in [] if attributes is None else [*attributes.findall("clef"), *attributes.findall("staves")]:
             attributes.remove(el)
         if k == 0:
             if attributes is None:
                 attributes = ET.Element("attributes")
-            c = _element("clef", ("sign", clef[0]), ("line", clef[1]))
-            if clef[2] != "0":
-                ET.SubElement(c, "clef-octave-change").text = clef[2]
-            _place(attributes, c)
+            place(attributes, clef_element(*sign))
         if attributes is not None and len(attributes):
             m.append(attributes)
         items, seen = [], set()
         for j, (v, measures) in enumerate(zip(voices, sources)):
-            for t, el in _onsets(measures[k]):
+            for t, el in onsets(measures[k]):
                 if el.tag not in ITEMS or (el.tag in ("harmony", "sound") and not (top and j == 0)) \
                         or (v.side == 1 and not _is_dynamics(el)):
                     continue
@@ -483,9 +480,8 @@ def _part(voices: list[Voice], top: bool, pid: str) -> ET.Element:
 
 def restaff(text: str, count: int) -> str:
     """The score of MusicXML text with its voices on count staves."""
-    start = text.index("<score-partwise")
-    root = ET.fromstring(text[start:])
-    if any(int(s.text or 1) > 1 for s in root.iter("staves")):
+    head, root = parse(text)
+    if several_staves(root):
         raise ValueError("a part has more than one staff")
     parts = root.findall("part")
     if len({len(p.findall("measure")) for p in parts}) > 1:
@@ -522,7 +518,7 @@ def restaff(text: str, count: int) -> str:
         root.remove(p)
     root.extend(new_parts)
     _print_accidentals(root)
-    return text[:start] + ET.tostring(root, encoding="unicode")
+    return unparse(head, root)
 
 
 def _print_accidentals(root: ET.Element) -> None:
@@ -532,17 +528,17 @@ def _print_accidentals(root: ET.Element) -> None:
             if (fifths := m.findtext("attributes/key/fifths")) is not None:
                 key = key_alters(int(fifths))
             state: dict[tuple, int] = {}  # (staff, step, octave) -> alteration in force
-            notes = [(t, k, n) for k, (t, n) in enumerate(_onsets(m)) if n.tag == "note" and n.find("pitch") is not None]
+            notes = [(t, k, n) for k, (t, n) in enumerate(onsets(m)) if n.tag == "note" and n.find("pitch") is not None]
             for _, _, n in sorted(notes, key=lambda x: x[:2]):
                 if n.find("tie[@type='stop']") is not None:
                     continue
                 p = n.find("pitch")
-                alter, place = round(float(p.findtext("alter") or 0)), (n.findtext("staff") or "1", p.findtext("step"), p.findtext("octave"))
-                if alter != state.get(place, key.get(place[1], 0)) and n.find("accidental") is None and alter in SIGNS:
+                alter, spot = round(float(p.findtext("alter") or 0)), (n.findtext("staff") or "1", p.findtext("step"), p.findtext("octave"))
+                if alter != state.get(spot, key.get(spot[1], 0)) and n.find("accidental") is None and alter in ACCIDENTAL_OF:
                     sign = ET.Element("accidental")
-                    sign.text = SIGNS[alter]
-                    _insert(n, sign)
-                state[place] = alter
+                    sign.text = ACCIDENTAL_OF[alter]
+                    insert(n, sign)
+                state[spot] = alter
 
 
 def print_accidentals(text: str) -> str:
@@ -550,7 +546,6 @@ def print_accidentals(text: str) -> str:
     an earlier note on that line or space of the staff in the measure gives a note its
     alteration. A note tied over the barline keeps its own without one, but the notes after
     it do not: Audiveris printed a C flat's flat only before the tie (האדון הרופא, bar 2)."""
-    start = text.index("<score-partwise")
-    root = ET.fromstring(text[start:])
+    head, root = parse(text)
     _print_accidentals(root)
-    return text[:start] + ET.tostring(root, encoding="unicode")
+    return unparse(head, root)

@@ -15,6 +15,8 @@ from reportlab.pdfgen import canvas
 from svglib.fonts import register_font
 from svglib.svglib import svg2rlg
 
+from .musicxml import parse, unparse
+
 A4_MM = (210, 297)
 POINTS_PER_MM = 72 / 25.4
 VEROVIO_STAFF_MM = 7.2  # staff height at Verovio's default unit and 100% scale
@@ -180,8 +182,7 @@ def line_breaks(text: str, staff_mm: float = 5.0) -> str:
     Verovio's own layout puts as many measures on a line as fit, 14 of אתה הצבת, and four
     to a line stretched them to three to five times their width. Other system and page
     breaks go."""
-    start = text.index("<score-partwise")
-    root = ET.fromstring(text[start:])
+    head, root = parse(text)
     parts = root.findall("part")
     if not parts:
         return text
@@ -192,7 +193,7 @@ def line_breaks(text: str, staff_mm: float = 5.0) -> str:
                 mark.attrib.pop("new-page", None)
                 if not mark.attrib and not len(mark):
                     m.remove(mark)
-    plain = text[:start] + ET.tostring(root, encoding="unicode")
+    plain = unparse(head, root)
     tk = _toolkit(staff_mm, breaks="none", header="none", footer="none")
     if not tk.loadData(plain):
         return plain
@@ -203,7 +204,7 @@ def line_breaks(text: str, staff_mm: float = 5.0) -> str:
             m.insert(0, ET.Element("print", {"new-system": "yes"}))
     # A line for each measure, left at its natural width, gives its width starting a line.
     tk = _toolkit(staff_mm, breaks="encoded", noJustification=True, header="none", footer="none")
-    tk.loadData(text[:start] + ET.tostring(root, encoding="unicode"))
+    tk.loadData(unparse(head, root))
     left = 10 * _units(MARGIN_MM, staff_mm)
     first = [end - left for _, end in _measure_lines(tk)]
     if not len(first) == len(inner) == len(measures[0]):
@@ -216,7 +217,7 @@ def line_breaks(text: str, staff_mm: float = 5.0) -> str:
         for k, m in enumerate(ms[1:], 1):
             if k not in starts:
                 m.remove(m[0])
-    return text[:start] + ET.tostring(root, encoding="unicode")
+    return unparse(head, root)
 
 
 def to_pdf(musicxml: Path, dest: Path, staff_mm: float = 5.0) -> int:

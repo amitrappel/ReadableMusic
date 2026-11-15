@@ -28,14 +28,11 @@ then checked against Audiveris's:
 About 7 cents a system; runs only with ANTHROPIC_API_KEY. Any failure keeps Audiveris's reading.
 """
 
-import base64
-import io
 import json
 import math
 import os
 import re
 import xml.etree.ElementTree as ET
-import zipfile
 from fractions import Fraction
 from math import lcm
 from pathlib import Path
@@ -44,12 +41,22 @@ from typing import Callable
 import music21 as m21
 from PIL import Image
 
+from . import claude
+from .audiveris import INTERLINE, PICTURE, read_mxl, sheets, write_mxl
 from .chords import Chord
+from .musicxml import (
+    SEMITONES,
+    bottom_line,
+    key_alters,
+    onsets,
+    parse,
+    running,
+    several_staves,
+    systems_of,
+    unparse,
+)
 from .progress import Step
-from .reread import key_alters
 
-MODEL = "claude-opus-5-5"
-MAX_EDGE, MAX_AREA = 2576, 3_700_000  # the largest image the model sees in full detail
 MAX_ZOOM = 2.0  # a small system is enlarged at most this much
 MIN_TURN = 0.05  # degrees of slope below which a system is not turned level
 ABOVE, BELOW, LEFT, RIGHT = 7, 6, 4, 2  # interlines of page kept around a system's staves
@@ -97,13 +104,10 @@ voice 1 has the stems up and voice 2 the stems down, with "s" where a voice prin
 Every voice of a measure must add up to the same length (the time signature; the first
 measure may be a shorter pickup)."""
 
-CURSIVE = ("Hebrew written by hand is often in cursive script, whose letters look unlike printed ones "
-           '(a cursive alef is drawn much like "lc"): read it as such.')
-
 SYLLABLES = f"""Put each syllable on the voice whose notes it is printed under, on voice 1 when both
 voices sing it. Copy a syllable in Hebrew letters as written, without adding vowel points,
 its letters in the order they are read; it ends with "-" when its word goes on, whichever
-side of it the hyphen is drawn. {CURSIVE}"""
+side of it the hyphen is drawn. {claude.CURSIVE}"""
 
 ALSO = """Also list:
 - every chord symbol printed above the staves ("G", "D7", "Bbm7/Ab"), as printed;
@@ -201,7 +205,7 @@ def _length(note: ET.Element, divisions: int) -> str:
     return text + ("~" if any(t.get("type") == "start" for t in note.findall("tie")) else "")
 
 
-def _spaces(duration: int, divisions: int) -> list[str]:
+def spaces(duration: int, divisions: int) -> list[str]:
     out, left = [], Fraction(duration, divisions)
     for den in TYPES:
         while left >= Fraction(4, den):
@@ -234,32 +238,11 @@ def voices_of(measure: ET.Element, divisions: int, syllables: bool = False) -> d
             voices[v][-1] = voices[v][-1].replace(" ", f"+{_pitch(el)} ", 1)
             continue
         if pending:
-            voices.setdefault(v, []).extend(_spaces(pending, divisions))
+            voices.setdefault(v, []).extend(spaces(pending, divisions))
             pending = 0
         what = ("s" if el.get("print-object") == "no" else "r") if el.find("rest") is not None else _pitch(el)
         voices.setdefault(v, []).append(f"{what} {_length(el, divisions)}" + (_syllables(el) if syllables else ""))
     return voices
-
-
-def _running(part: ET.Element, tag: str, default: int) -> list[int]:
-    """The value of an attribute (divisions, key fifths) in force in each measure."""
-    out, value = [], default
-    for m in part.findall("measure"):
-        if (text := m.findtext(f"attributes/{tag}")) is not None:
-            value = int(text)
-        out.append(value)
-    return out
-
-
-def systems_of(root: ET.Element) -> list[list[int]]:
-    """Measure indices of each system, from Audiveris's new-system and new-page marks."""
-    systems: list[list[int]] = []
-    for k, m in enumerate(root.find("part").findall("measure")):
-        mark = m.find("print")
-        if not systems or (mark is not None and "yes" in (mark.get("new-system"), mark.get("new-page"))):
-            systems.append([])
-        systems[-1].append(k)
-    return systems
 
 
 def draft(parts: list[ET.Element], measures: list[int]) -> str:
@@ -267,7 +250,7 @@ def draft(parts: list[ET.Element], measures: list[int]) -> str:
     for k in measures:
         lines.append(f"Measure {parts[0].findall('measure')[k].get('number')}:")
         for s, part in enumerate(parts, 1):
-            voices = voices_of(part.findall("measure")[k], _running(part, "divisions", 1)[k], syllables=True)
+            voices = voices_of(part.findall("measure")[k], running(part, "divisions", 1)[k], syllables=True)
             lines += [f"  staff {s} voice {v}: {', '.join(events)}" for v, events in voices.items()]
             if not voices:
                 lines.append(f"  staff {s}: (empty)")
@@ -280,26 +263,22 @@ def page_systems(omr: Path) -> list[tuple[int, int, tuple[int, int, int, int], f
     """(sheet, picture width, box around the staves, slope of the staff lines) of every
     system, in order."""
     out = []
-    with zipfile.ZipFile(omr) as z:
-        sheets = sorted((n for n in z.namelist() if re.fullmatch(r"sheet#\d+/sheet#\d+\.xml", n)),
-                        key=lambda n: int(re.search(r"#(\d+)", n).group(1)))
-        for n, name in enumerate(sheets):
-            xml = z.read(name).decode("utf-8")
-            width, height = map(int, re.search(r'<picture width="(\d+)" height="(\d+)"', xml).groups())
-            d = int(re.search(r'<interline [^>]*main="(\d+)"', xml).group(1))
-            for system in re.findall(r"<system .*?</system>", xml, re.S):
-                lines = "".join(re.findall(r"<lines>.*?</lines>", system, re.S))
-                ys = [float(y) for y in re.findall(r'y="(\d+(?:\.\d+)?)"', lines)]
-                ends = [(int(a), int(b)) for a, b in re.findall(r'<staff id="\d+" left="(\d+)" right="(\d+)"', system)]
-                slopes = []
-                for line in re.findall(r"<line\b.*?</line>", lines, re.S):
-                    (x1, y1), *_, (x2, y2) = [tuple(map(float, p)) for p in
-                                              re.findall(r'<point x="([\d.]+)" y="([\d.]+)"', line)]
-                    slopes.append((y2 - y1) / (x2 - x1) if x2 > x1 else 0.0)
-                out.append((n, width, (max(0, min(a for a, _ in ends) - LEFT * d), max(0, int(min(ys) - ABOVE * d)),
-                                       min(width, max(b for _, b in ends) + RIGHT * d),
-                                       min(height, int(max(ys) + BELOW * d))),
-                            sum(slopes) / len(slopes) if slopes else 0.0))
+    for n, xml in enumerate(sheets(omr)):
+        width, height = map(int, PICTURE.search(xml).groups())
+        d = int(INTERLINE.search(xml).group(1))
+        for system in re.findall(r"<system .*?</system>", xml, re.S):
+            lines = "".join(re.findall(r"<lines>.*?</lines>", system, re.S))
+            ys = [float(y) for y in re.findall(r'y="(\d+(?:\.\d+)?)"', lines)]
+            ends = [(int(a), int(b)) for a, b in re.findall(r'<staff id="\d+" left="(\d+)" right="(\d+)"', system)]
+            slopes = []
+            for line in re.findall(r"<line\b.*?</line>", lines, re.S):
+                (x1, y1), *_, (x2, y2) = [tuple(map(float, p)) for p in
+                                          re.findall(r'<point x="([\d.]+)" y="([\d.]+)"', line)]
+                slopes.append((y2 - y1) / (x2 - x1) if x2 > x1 else 0.0)
+            out.append((n, width, (max(0, min(a for a, _ in ends) - LEFT * d), max(0, int(min(ys) - ABOVE * d)),
+                                   min(width, max(b for _, b in ends) + RIGHT * d),
+                                   min(height, int(max(ys) + BELOW * d))),
+                        sum(slopes) / len(slopes) if slopes else 0.0))
     return out
 
 
@@ -309,14 +288,6 @@ def level(img: Image.Image, slope: float) -> Image.Image:
     system a step too high (אתה הצבת)."""
     angle = math.degrees(math.atan(slope))
     return img.rotate(angle, Image.BICUBIC, fillcolor="white") if abs(angle) > MIN_TURN else img
-
-
-def _image(img: Image.Image) -> dict:
-    k = min(MAX_ZOOM, MAX_EDGE / max(img.size), (MAX_AREA / (img.width * img.height)) ** 0.5)
-    buf = io.BytesIO()
-    img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS).save(buf, "PNG")
-    return {"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                        "data": base64.standard_b64encode(buf.getvalue()).decode()}}
 
 
 # Claude's reading written back
@@ -467,26 +438,6 @@ def _voice(events: list[dict], voice: int, tied_in: set, printed: set) -> tuple[
     return out, firsts, triplets
 
 
-def _onsets(measure: ET.Element) -> list[tuple[int, ET.Element]]:
-    """(onset, element) of the measure's contents; chord notes share their first note's onset."""
-    out, t, last = [], 0, 0
-    for el in measure:
-        if el.tag == "backup":
-            t -= int(el.findtext("duration"))
-        elif el.tag == "forward":
-            t += int(el.findtext("duration"))
-        elif el.tag == "note" and el.find("grace") is None:
-            if el.find("chord") is not None:
-                out.append((last, el))
-                continue
-            last = t
-            out.append((t, el))
-            t += int(el.findtext("duration") or 0)
-        else:
-            out.append((t, el))
-    return out
-
-
 def ties_out(measure: ET.Element) -> dict[int, set]:
     """Pitches that the last event of each voice (by order of appearance) ties on."""
     last: dict[str, list] = {}
@@ -552,7 +503,7 @@ def _sing(built: list[tuple[list, list, list]], open_words: dict[int, bool]) -> 
 def _close_ties(measure: ET.Element, following: ET.Element | None) -> None:
     """Drop the ties that the measure's last notes start where no note at the start of the
     following measure ends them, which the engraver would draw on to a later note."""
-    ended = set() if following is None else         {_pitch(n) for t, n in _onsets(following) if t == 0 and n.tag == "note" and n.find("pitch") is not None
+    ended = set() if following is None else         {_pitch(n) for t, n in onsets(following) if t == 0 and n.tag == "note" and n.find("pitch") is not None
          and n.find("tie[@type='stop']") is not None}
     last: dict[str, list] = {}
     for el in measure:
@@ -574,7 +525,7 @@ def replace(measure: ET.Element, voices: list[list[dict]], tied_in: dict[int, se
     """Put the voices in place of the measure's notes, with their syllables, and texts
     ((onset, direction)) in place of its words; other directions stay at their onsets.
     Return the number of syllables."""
-    old = _onsets(measure)
+    old = onsets(measure)
     for el in [c for c in measure if _is_text(c)]:
         measure.remove(el)
     children = list(measure)
@@ -678,29 +629,27 @@ def add_repeats(parts: list[ET.Element], repeats: list[tuple[int, bool]]) -> int
 def _rescale(root: ET.Element) -> None:
     """Give every part at least DIVISIONS divisions per quarter."""
     for part in root.findall("part"):
-        for m, d in zip(part.findall("measure"), _running(part, "divisions", 1)):
+        for m, d in zip(part.findall("measure"), running(part, "divisions", 1)):
             if (k := lcm(d, DIVISIONS) // d) > 1:
                 for el in m.iter():
                     if el.tag in ("duration", "divisions"):
                         el.text = str(int(el.text) * k)
 
 
-def _ask(client, image: Image.Image, text: str, log, answer: dict | None = None, wrong: list[str] = (),
-         prompt: str = PROMPT, schema: dict = SCHEMA) -> dict | None:
-    """Claude's reading of a system; with answer and what is wrong in it, its second look."""
-    messages = [{"role": "user", "content": [_image(image), {"type": "text", "text": prompt + text}]}]
-    if answer:
-        messages += [{"role": "assistant", "content": json.dumps({k: v for k, v in answer.items() if k != "cost"},
+def ask(client, image: Image.Image, text: str, log, before: dict | None = None, wrong: list[str] = (),
+        prompt: str = PROMPT, schema: dict = SCHEMA) -> dict | None:
+    """Claude's reading of a system, with its cost; with its reading before and what is
+    wrong in it, its second look."""
+    messages = [{"role": "user", "content": [claude.image_block(image, MAX_ZOOM), {"type": "text", "text": prompt + text}]}]
+    if before:
+        messages += [{"role": "assistant", "content": json.dumps({k: v for k, v in before.items() if k != "cost"},
                                                                  ensure_ascii=False)},
                      {"role": "user", "content": AGAIN + "\n".join(wrong)}]
-    response = client.messages.create(
-        model=MODEL, max_tokens=32000, messages=messages,
-        output_config={"format": {"type": "json_schema", "schema": schema}})
-    cost = (response.usage.input_tokens * 4 + response.usage.output_tokens * 20) / 1e6
-    if response.stop_reason != "end_turn":
-        log(f"Claude did not read a system ({response.stop_reason}, ${cost:.3f})")
+    got, cost, stop = claude.answer(client, messages, schema, 32000)
+    if got is None:
+        log(f"Claude did not read a system ({stop}, ${cost:.3f})")
         return None
-    return {"cost": cost, **json.loads(next(b.text for b in response.content if b.type == "text"))}
+    return {"cost": cost, **got}
 
 
 def _bare(voice: str) -> str:
@@ -712,10 +661,10 @@ def _bottoms(part: ET.Element) -> list[int]:
     """The diatonic step (C4 = 28) of the bottom line under the clef in force in each measure."""
     out, value = [], 30
     for m in part.findall("measure"):
-        if (clef := m.find("attributes/clef")) is not None and clef.findtext("line", "").isdigit():
-            base = {"G": 32, "F": 24, "C": 28}.get(clef.findtext("sign"))
-            if base is not None:
-                value = base - 2 * (int(clef.findtext("line")) - 1) + 7 * int(clef.findtext("clef-octave-change") or 0)
+        if (clef := m.find("attributes/clef")) is not None and clef.findtext("line", "").isdigit() \
+                and clef.findtext("sign") in ("G", "F", "C"):
+            value = bottom_line((clef.findtext("sign"), int(clef.findtext("line")),
+                                 int(clef.findtext("clef-octave-change") or 0)))
         out.append(value)
     return out
 
@@ -726,7 +675,7 @@ def _step(pitch: str) -> int:
 
 def _class(pitch: str) -> int:
     step, alter, _ = re.fullmatch(r"([A-G])(##|#|bb|b)?(\d)", pitch).groups()
-    return ([0, 2, 4, 5, 7, 9, 11]["CDEFGAB".index(step)] + ALTER[alter or ""]) % 12
+    return (SEMITONES[step] + ALTER[alter or ""]) % 12
 
 
 def _clashes(pitches: list[str], others: list[str]) -> int:
@@ -794,7 +743,7 @@ def doubts(answer: dict, parts: list[ET.Element], numbers: dict[str, int]) -> li
     """What to have Claude look at again in its reading of a system: measures that are not
     in the format, and voices that do not add up to the time signature. The first and last
     measures may be short, and a measure may hold two where Audiveris missed a barline."""
-    divisions = [_running(part, "divisions", 1) for part in parts]
+    divisions = [running(part, "divisions", 1) for part in parts]
     bars, last = [_bars(part) for part in parts], len(parts[0].findall("measure")) - 1
     out = []
     for got in answer.get("measures", []):
@@ -936,7 +885,7 @@ def number_slurs(parts: list[ET.Element]) -> None:
 def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict | None], log=print) -> tuple[set, list[Chord]]:
     """Write Claude's answers, one per system (None where there is none), into the parts.
     Return the (part, measure) indices rewritten and the chord symbols by measure index."""
-    divisions = [_running(p, "divisions", 1) for p in parts]
+    divisions = [running(p, "divisions", 1) for p in parts]
     first_part = parts[0].findall("measure")
     numbered = [{first_part[k].get("number"): k for k in measures} for measures in systems]
     read = {}  # measure -> (Claude's voices as written, parsed) per staff
@@ -978,8 +927,8 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
         j = (bars - 1 if q == math.inf else min(int(Fraction(q) // bar), bars - 1)) if bars > 1 else 0
         return at + j, (0.0 if q == math.inf else q - float(j * bar))
 
-    divisions = [_running(p, "divisions", 1) for p in parts]
-    fifths = [_running(p, "key/fifths", 0) for p in parts]
+    divisions = [running(p, "divisions", 1) for p in parts]
+    fifths = [running(p, "key/fifths", 0) for p in parts]
     chords, endings, repeats, found = [], [], [], []  # found: (system, measure, quarters, staff, above, text)
     for s, (numbers, answer) in enumerate(zip(numbered, answers)):
         if not answer:
@@ -1069,13 +1018,10 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
     try:
         import anthropic
 
-        with zipfile.ZipFile(mxl) as z:
-            name = next(n for n in z.namelist() if n.endswith(".xml") and not n.startswith("META-INF"))
-            text = z.read(name).decode("utf-8")
-        start = text.index("<score-partwise")
-        root = ET.fromstring(text[start:])
+        name, text = read_mxl(mxl)
+        head, root = parse(text)
         parts = root.findall("part")
-        if any(int(s.text or 1) > 1 for part in parts for s in part.iter("staves")):
+        if several_staves(root):
             log("Not read again by Claude: a part is written on several staves")
             return set(), []
         systems, places = systems_of(root), page_systems(omr)
@@ -1083,20 +1029,20 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
             log(f"Not read again by Claude: {len(places)} systems on the pages, {len(systems)} in the score")
             return set(), []
         _rescale(root)
-        sheets = load_sheets()
+        pages = load_sheets()
         client = anthropic.Anthropic(timeout=600.0)
         answers, again = [], 0
         first_part = parts[0].findall("measure")
         for k, (measures, (sheet, width, box, slope)) in enumerate(zip(systems, places), 1):
             log(Step(f"Claude is checking system {k} of {len(systems)}", "Claude compares recognition's reading "
                      "with the image, to correct the notes, lyrics and chord symbols it misread."))
-            page = sheets[sheet]
+            page = pages[sheet]
             image, written = level(page.crop(tuple(round(v * page.width / width) for v in box)), slope), draft(parts, measures)
-            answer = _ask(client, image, written, log)
+            answer = ask(client, image, written, log)
             if answer and (wrong := doubts(answer, parts, {first_part[m].get("number"): m for m in measures})):
                 log(Step(f"Claude is checking system {k} again", "Some of its measures do not add up to the time "
                          "signature, so Claude reads it once more."))
-                second = _ask(client, image, written, log, answer, wrong)
+                second = ask(client, image, written, log, answer, wrong)
                 again += 1
                 if second:
                     answer = {**second, "cost": answer["cost"] + second["cost"]}
@@ -1104,10 +1050,7 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
         log(f"Claude read {len(systems)} system(s) again, {again} of them twice (${sum(a['cost'] for a in answers if a):.2f})")
         rewritten, chords = apply(parts, systems, answers, log)
         if rewritten:
-            with zipfile.ZipFile(mxl, "w", zipfile.ZIP_DEFLATED) as z:
-                z.writestr(name, text[:start] + ET.tostring(root, encoding="unicode"))
-                z.writestr("META-INF/container.xml", '<?xml version="1.0" encoding="UTF-8"?><container>'
-                           f'<rootfiles><rootfile full-path="{name}"/></rootfiles></container>')
+            write_mxl(mxl, name, unparse(head, root))
         return rewritten, chords
     except Exception as e:  # the score is complete without this step
         log(f"Could not have Claude read the systems again: {e}")

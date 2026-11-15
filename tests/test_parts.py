@@ -1,6 +1,14 @@
 import music21 as m21
 
-from readablemusic.parts import Sound, Voice, align, merge_parts, name_key, standardize_names, voice_type
+from readablemusic.parts import (
+    Sound,
+    Voice,
+    align,
+    merge_parts,
+    name_key,
+    standardize_names,
+    voice_type,
+)
 
 
 def voices(*names):

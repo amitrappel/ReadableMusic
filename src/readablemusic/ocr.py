@@ -17,7 +17,7 @@ from PIL import Image
 from tesserocr import PSM, RIL, PyTessBaseAPI
 
 from .audiveris import REPO_TOOLS
-from .cleanup import Band
+from .pages import Band
 from .pagetext import CREDITS, LABELS, Bounds, Item, Line, sort_text
 
 MIN_CONFIDENCE = 50  # below this a line is most likely not text at all

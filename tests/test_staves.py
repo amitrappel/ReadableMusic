@@ -2,7 +2,15 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from readablemusic.staves import TENOR, TREBLE, BASS, Voice, groups, print_accidentals, restaff
+from readablemusic.staves import (
+    BASS,
+    TENOR,
+    TREBLE,
+    Voice,
+    groups,
+    print_accidentals,
+    restaff,
+)
 
 HEAD = '<?xml version="1.0" encoding="utf-8"?>\n'
 

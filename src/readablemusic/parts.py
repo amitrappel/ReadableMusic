@@ -139,7 +139,7 @@ def align(staves: list[str], voices: list[Voice], sounds: list[Sound] | None = N
     return result
 
 
-def _system_starts(part: m21.stream.Part) -> list[int]:
+def system_starts(part: m21.stream.Part) -> list[int]:
     starts = []
     for idx, m in enumerate(part.getElementsByClass(m21.stream.Measure)):
         layouts = m.getElementsByClass((m21.layout.SystemLayout, m21.layout.PageLayout))
@@ -172,7 +172,7 @@ def merge_parts(score: m21.stream.Score, drop_percussion: bool = True, slurs: bo
     notation programs' PDFs have never been checked."""
     parts = list(score.parts)
     measures = [list(p.getElementsByClass(m21.stream.Measure)) for p in parts]
-    starts = _system_starts(parts[0])
+    starts = system_starts(parts[0])
     bounds = list(zip(starts, starts[1:] + [len(measures[0])]))
 
     # Visible staves per system, top to bottom (parts are listed in vertical order).

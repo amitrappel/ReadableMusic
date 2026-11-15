@@ -24,16 +24,23 @@ from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from ..audiveris import AudiverisError
 from ..engrave import line_breaks, to_pdf
+from ..musicxml import CLEFS
 from ..pages import page_count
 from ..pipeline import PoorImage, transcribe
 from ..progress import Step
-from ..reread import CLEFS, reread
+from ..reread import reread
 from ..staves import restaff
 
 STATIC = Path(__file__).parent / "static"

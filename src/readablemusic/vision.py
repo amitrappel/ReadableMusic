@@ -12,26 +12,21 @@ Runs only when ANTHROPIC_API_KEY is set (`uv run --env-file .env ...`), at about
 score. Any failure leaves the recognised score as it is.
 """
 
-import base64
-import io
-import json
 import os
 import re
 import xml.etree.ElementTree as ET
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
 
+from . import claude
+from .audiveris import INTERLINE, PICTURE, read_mxl, sheet, write_mxl
+from .musicxml import CLEFS, TIME, parse, several_staves, shown, systems_of
 from .pagetext import Item
 from .progress import Step
-from .reader import CURSIVE, systems_of
-from .reread import CLEFS, TIME, reread
+from .reread import reread
 
-MODEL = "claude-opus-5-5"
-MAX_EDGE, MAX_AREA = 2576, 3_700_000  # the largest image the model sees in full detail
-MAX_IMAGE_BYTES = 3_500_000  # the API takes 5 MB an image after base64
 HEADER_ROOM = 14  # interlines after the staff start that hold a clef, 7 accidentals and a time
 MARGIN = 5  # interlines above and below the first system's staves
 HEADER_MIN = 0.03  # share of the page above the first system that is enlarged for the credits
@@ -50,7 +45,7 @@ Report what is printed there, not what convention would suggest:
 - The time signature at the start as "beats/beat-type" (common time C is "4/4", cut time is
   "2/2"), or "" if none is printed.
 - The credits printed on the page: title, subtitle, composer (music), lyricist (words),
-  arranger, as written on the page and without their labels ("" if absent). {CURSIVE}
+  arranger, as written on the page and without their labels ("" if absent). {claude.CURSIVE}
 - Any other text printed on the page outside the music, such as footnotes, sources and
   copyright lines, each paragraph as written. Leave out page numbers, part names and the
   text within the music (lyrics, chord symbols, tempo and other directions).
@@ -96,15 +91,14 @@ class Reading:
             [Item("note", text, page, (0, 0, 0, 0), 0) for text in self.notes]
 
 
-def system_start(sheet: str) -> tuple[int, tuple[int, int, int, int]] | None:
+def system_start(xml: str) -> tuple[int, tuple[int, int, int, int]] | None:
     """(picture width, box from the page's left edge to just after the clefs, keys and times
     of the first system) in the pixels of an Audiveris sheet, or None without a system."""
-    picture = re.search(r'<picture width="(\d+)" height="(\d+)"', sheet)
-    interline = re.search(r'<interline [^>]*main="(\d+)"', sheet)
-    if not picture or not interline or "<system " not in sheet:
+    picture, interline = PICTURE.search(xml), INTERLINE.search(xml)
+    if not picture or not interline or "<system " not in xml:
         return None
     width, height, d = int(picture.group(1)), int(picture.group(2)), int(interline.group(1))
-    system = sheet[sheet.index("<system "):sheet.index("</system>")]
+    system = xml[xml.index("<system "):xml.index("</system>")]
     lines = "".join(re.findall(r"<lines>.*?</lines>", system, re.S))
     ys = [float(y) for y in re.findall(r'y="(\d+(?:\.\d+)?)"', lines)]
     lefts = [int(x) for x in re.findall(r'<staff id="\d+" left="(\d+)"', system)]
@@ -116,23 +110,6 @@ def system_start(sheet: str) -> tuple[int, tuple[int, int, int, int]] | None:
     return width, (0, max(0, int(min(ys) - MARGIN * d)), min(width, right), min(height, int(max(ys) + MARGIN * d)))
 
 
-def _fit(img: Image.Image) -> Image.Image:
-    k = min(MAX_EDGE / max(img.size), (MAX_AREA / (img.width * img.height)) ** 0.5)
-    return img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
-
-
-def _image_block(img: Image.Image) -> dict:
-    buf = io.BytesIO()
-    img.save(buf, "PNG")
-    media = "image/png"
-    if buf.tell() > MAX_IMAGE_BYTES:  # a noisy scan
-        buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=90)
-        media = "image/jpeg"
-    return {"type": "image", "source": {"type": "base64", "media_type": media,
-                                        "data": base64.standard_b64encode(buf.getvalue()).decode()}}
-
-
 def ask(page: Image.Image, omr: Path, log=print) -> Reading | None:
     """Claude's reading of page, which Audiveris recognised as the first sheet of omr."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
@@ -142,32 +119,27 @@ def ask(page: Image.Image, omr: Path, log=print) -> Reading | None:
     try:
         import anthropic
 
-        with zipfile.ZipFile(omr) as z:
-            start = system_start(z.read("sheet#1/sheet#1.xml").decode("utf-8"))
+        start = system_start(sheet(omr, 1))
         if not start:
             return None
         width, box = start
         page = page.convert("L")
         k = page.width / width
         crop = page.crop(tuple(round(v * k) for v in box))
-        images = [_image_block(_fit(page)), _image_block(_fit(crop))]
+        images = [claude.image_block(page), claude.image_block(crop)]
         if (top := round(box[1] * k)) > HEADER_MIN * page.height:  # titles and credits, often small
-            images += [_image_block(_fit(page.crop((round(a * page.width), 0, round(b * page.width), top))))
+            images += [claude.image_block(page.crop((round(a * page.width), 0, round(b * page.width), top)))
                        for a, b in ((0, 0.6), (0.4, 1))]
-        response = anthropic.Anthropic(timeout=180.0).messages.create(
-            model=MODEL, max_tokens=16000,
-            messages=[{"role": "user", "content": [*images, {"type": "text", "text": PROMPT}]}],
-            output_config={"format": {"type": "json_schema", "schema": SCHEMA}})
-        if response.stop_reason != "end_turn":
-            log(f"Claude did not read the page ({response.stop_reason})")
+        got, cost, stop = claude.answer(anthropic.Anthropic(timeout=180.0),
+                                 [{"role": "user", "content": [*images, {"type": "text", "text": PROMPT}]}], SCHEMA, 16000)
+        if got is None:
+            log(f"Claude did not read the page ({stop})")
             return None
-        answer = json.loads(next(b.text for b in response.content if b.type == "text"))
-        cost = (response.usage.input_tokens * 4 + response.usage.output_tokens * 20) / 1e6
         log(f"Claude read the first page (${cost:.3f})")
-        return Reading([s["clef"] for s in answer["staves"]], answer["fifths"], answer["time"],
-                       {kind: answer[kind].strip() for kind in CREDIT_KINDS if answer[kind].strip()},
-                       tuple(" ".join(n.split()) for n in answer["notes"] if n.strip()),
-                       answer["legibility"], tuple(p.strip() for p in answer["problems"] if p.strip()))
+        return Reading([s["clef"] for s in got["staves"]], got["fifths"], got["time"],
+                       {kind: got[kind].strip() for kind in CREDIT_KINDS if got[kind].strip()},
+                       tuple(" ".join(n.split()) for n in got["notes"] if n.strip()),
+                       got["legibility"], tuple(p.strip() for p in got["problems"] if p.strip()))
     except Exception as e:  # the score is complete without this step
         log(f"Could not ask Claude about the first page: {e}")
         return None
@@ -178,18 +150,6 @@ def _clef_name(clef: ET.Element) -> str:
     return next((name for name, c in CLEFS.items() if c == sign), "other")
 
 
-def _shown(part: ET.Element) -> list[bool]:
-    """Whether the part's staff is printed in each measure: Audiveris hides it in the systems
-    where another of its parts is that staff."""
-    out, shown = [], True
-    for m in part.findall("measure"):
-        for details in m.findall("attributes/staff-details"):
-            if details.get("print-object"):
-                shown = details.get("print-object") != "no"
-        out.append(shown)
-    return out
-
-
 def system_clefs(root: ET.Element, seen: list[str]) -> dict[str, str]:
     """For a scan, whose staves keep their clefs: part id -> the clef seen on the first
     system's staff that the part is, by its place among the staves shown, in every system
@@ -197,12 +157,12 @@ def system_clefs(root: ET.Element, seen: list[str]) -> dict[str, str]:
     a tenor's clef differently from system to system (האדון הרופא: two C clefs, an 8 above),
     and starts a part of its own where it misreads a staff's name."""
     parts = root.findall("part")
-    if any(int(s.text or 1) > 1 for s in root.iter("staves")):
+    if several_staves(root):
         return {}
-    shown = [_shown(p) for p in parts]
+    printed = [shown(p) for p in parts]
     found: dict[str, set[str]] = {}
     for measures in systems_of(root):
-        here = [p for p, s in zip(parts, shown) if s[measures[0]]]
+        here = [p for p, s in zip(parts, printed) if s[measures[0]]]
         if len(here) == len(seen):
             for part, clef in zip(here, seen):
                 found.setdefault(part.get("id"), set()).add(clef)
@@ -220,13 +180,13 @@ def corrections(xml: str, reading: Reading, scan: bool = False) -> tuple[dict[st
     scan, system_clefs), the key and time only when the score does not change them later.
     On a scan the key also where parts change it apart from each other, which is a misreading
     (האדון הרופא: the tenor's flats missed on one system, the bass's on two)."""
-    root = ET.fromstring(xml[xml.index("<score-partwise"):])
+    _, root = parse(xml)
     staves = []  # (part id, or None for a part on several staves; its clef)
     for part in root.iter("part"):
         first = part.find("measure")
         found = first.findall("attributes/clef") if first is not None else []
-        several = any(int(s.text or 1) > 1 for s in part.iter("staves"))
-        staves += [(None if several else part.get("id"), _clef_name(c)) for c in found] or [(part.get("id"), "treble")]
+        staves += [(None if several_staves(part) else part.get("id"), _clef_name(c)) for c in found] \
+            or [(part.get("id"), "treble")]
     seen = reading.clefs
     if len(seen) != len(staves):
         seen = [c for c in seen if c != "other"]  # percussion staves, which are dropped
@@ -252,19 +212,14 @@ def correct(musicxml: Path, reading: Reading, scan: bool = False) -> str:
     clefs, key or time; say what changed."""
     name = None
     if musicxml.suffix == ".mxl":
-        with zipfile.ZipFile(musicxml) as z:
-            name = next(n for n in z.namelist() if n.endswith(".xml") and not n.startswith("META-INF"))
-            xml = z.read(name).decode("utf-8")
+        name, xml = read_mxl(musicxml)
     else:
         xml = musicxml.read_text(encoding="utf-8")
     clefs, fifths, time = corrections(xml, reading, scan)
     if not (clefs or fifths is not None or time):
         return ""
     if name:
-        with zipfile.ZipFile(musicxml, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr(name, reread(xml, clefs, fifths, time))
-            z.writestr("META-INF/container.xml", '<?xml version="1.0" encoding="UTF-8"?><container>'
-                       f'<rootfiles><rootfile full-path="{name}"/></rootfiles></container>')
+        write_mxl(musicxml, name, reread(xml, clefs, fifths, time))
     else:
         musicxml.write_text(reread(xml, clefs, fifths, time), encoding="utf-8")
     done = [f"part {part} in {clef}" for part, clef in clefs.items()]

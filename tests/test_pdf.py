@@ -3,10 +3,72 @@ import zipfile
 
 from reportlab.pdfgen import canvas
 
-from readablemusic.symbols import fix_symbols
+from readablemusic.pdf import fix_symbols, fix_text
 
-# A 200 x 100 pt page read at 2 px per point, with an interline of 20 px.
-SHEET = """<sheet last-persistent-id="20"><picture width="400" height="200"/><scale><interline main="20"/></scale>
+# Text. A 200 x 100 pt page rendered 2 px per point, so the picture is 400 px wide.
+WORDS = """<sheet><page><picture width="400" height="200"/>
+<lyric-item kind="Syllable" syllabic="SINGLE" value="wor1d" id="1">
+  <bounds x="100" y="80" w="64" h="22"/>
+</lyric-item>
+<lyric-item kind="Syllable" syllabic="SINGLE" value="-" id="2">
+  <bounds x="300" y="80" w="10" h="22"/>
+</lyric-item>
+<sentence role="PartName"><bounds x="20" y="20" w="70" h="22"/></sentence>
+<word value="hdezzo" id="3"><bounds x="20" y="20" w="70" h="22"/></word>
+</page></sheet>"""
+BOOK = '<book><logical-part id="2" name="hdezzo"/><logical-part id="3" name="S"/></book>'
+
+
+def test_fix_text_takes_text_from_pdf(tmp_path):
+    pdf = tmp_path / "score.pdf"
+    c = canvas.Canvas(str(pdf), pagesize=(200, 100))
+    c.setFont("Helvetica", 12)
+    c.drawString(50, 50, "world")
+    c.drawString(12, 82, "Mezzo")
+    c.save()
+    omr = tmp_path / "score.omr"
+    with zipfile.ZipFile(omr, "w") as z:
+        z.writestr("book.xml", BOOK)
+        z.writestr("sheet#1/sheet#1.xml", WORDS)
+
+    assert fix_text(omr, pdf) == 3
+    with zipfile.ZipFile(omr) as z:
+        sheet = z.read("sheet#1/sheet#1.xml").decode()
+        assert 'value="world"' in sheet and 'value="Mezzo"' in sheet and 'value="-"' not in sheet
+        assert z.read("book.xml").decode() == BOOK.replace("hdezzo", "Mezzo")
+
+
+# A sharp touching 'doo' hid the d: OCR boxed 'oo' and took it for a verse number.
+VERSE_NUMBER = """<sheet><picture width="400" height="200"/><scale><interline main="20"/></scale>
+<page><system><sig><inters>
+<head-chord staff="6" id="7"><bounds x="104" y="40" w="16" h="30"/></head-chord>
+<lyric-line number="1" staff="6" id="8"><bounds x="90" y="80" w="80" h="22"/></lyric-line>
+<lyric-item kind="Number" value="oo" staff="6" id="9"><bounds x="110" y="80" w="22" h="22"/></lyric-item>
+</inters><relations>
+<relation source="8" target="9"><containment grade="1"/></relation>
+</relations></sig></system></page></sheet>"""
+
+
+def test_fix_text_turns_a_word_read_as_verse_number_into_a_syllable(tmp_path):
+    pdf = tmp_path / "score.pdf"
+    c = canvas.Canvas(str(pdf), pagesize=(200, 100))
+    c.setFont("Helvetica", 12)
+    c.drawString(50, 50, "doo")
+    c.save()
+    omr = tmp_path / "score.omr"
+    with zipfile.ZipFile(omr, "w") as z:
+        z.writestr("book.xml", BOOK)
+        z.writestr("sheet#1/sheet#1.xml", VERSE_NUMBER)
+
+    assert fix_text(omr, pdf) == 1
+    with zipfile.ZipFile(omr) as z:
+        sheet = z.read("sheet#1/sheet#1.xml").decode()
+    assert 'kind="Syllable" syllabic="SINGLE" value="doo"' in sheet
+    assert re.search(r'<relation source="7" target="9">\s*<chord-syllable', sheet)
+
+
+# Symbols. A 200 x 100 pt page read at 2 px per point, with an interline of 20 px.
+SYMBOLS = """<sheet last-persistent-id="20"><picture width="400" height="200"/><scale><interline main="20"/></scale>
 <page><system><sig><inters>
 <head pitch="2" shape="NOTEHEAD_BLACK" staff="1" id="10"><bounds x="118" y="90" w="16" h="14"/></head>
 <head pitch="4" shape="NOTEHEAD_BLACK" staff="1" id="11"><bounds x="200" y="150" w="16" h="14"/></head>
@@ -17,7 +79,7 @@ FLAT = '<alter pitch="2" shape="FLAT" staff="1" id="13"><bounds x="100" y="80" w
 FLAT_HEAD = '<relation source="13" target="10"><alter-head dx="0.3" dy="0" grade="1"/></relation>\n'
 
 
-def make_pdf(path):
+def symbols_pdf(path):
     c = canvas.Canvas(str(path), pagesize=(200, 100))
     c.setFont("Helvetica", 12)
     c.drawString(150, 10, "œ")  # a notehead: the font is laid out like Finale's Maestro
@@ -30,9 +92,9 @@ def make_pdf(path):
     c.save()
 
 
-def run(tmp_path, sheet):
+def fix_symbols_of(tmp_path, sheet):
     pdf, omr = tmp_path / "score.pdf", tmp_path / "score.omr"
-    make_pdf(pdf)
+    symbols_pdf(pdf)
     with zipfile.ZipFile(omr, "w") as z:
         z.writestr("sheet#1/sheet#1.xml", sheet)
     fixed = fix_symbols(omr, pdf)
@@ -41,7 +103,7 @@ def run(tmp_path, sheet):
 
 
 def test_missing_accidental_and_tie_are_added(tmp_path):
-    fixed, sheet = run(tmp_path, SHEET.format(alter="", relation=""))
+    fixed, sheet = fix_symbols_of(tmp_path, SYMBOLS.format(alter="", relation=""))
     assert fixed == (1, 1)
     assert re.search(r'<alter pitch="2" shape="SHARP" [^>]*staff="1" id="21">', sheet)
     assert re.search(r'<relation source="21" target="10">\s*<alter-head', sheet)
@@ -52,7 +114,7 @@ def test_missing_accidental_and_tie_are_added(tmp_path):
 
 
 def test_misread_accidental_is_corrected(tmp_path):
-    fixed, sheet = run(tmp_path, SHEET.format(alter=FLAT, relation=FLAT_HEAD))
+    fixed, sheet = fix_symbols_of(tmp_path, SYMBOLS.format(alter=FLAT, relation=FLAT_HEAD))
     assert fixed == (1, 1)
     assert 'shape="SHARP" staff="1" id="13"' in sheet and 'shape="FLAT"' not in sheet
 

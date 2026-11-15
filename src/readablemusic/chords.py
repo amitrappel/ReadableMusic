@@ -6,7 +6,6 @@ slots of Audiveris's project, or from Claude's reading of a scan (reader.py).
 """
 
 import re
-import zipfile
 from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
@@ -14,8 +13,9 @@ from typing import NamedTuple
 import music21 as m21
 import pypdfium2 as pdfium
 
+from .audiveris import INTERLINE, PICTURE, sheets
 from .pagetext import SPACE, runs
-from .textlayer import text_chars
+from .pdf import text_chars
 
 CHORD_NAME = re.compile(r"[A-G][#b♯♭]?(?:m|maj|min|dim|aug|sus|add|M|\+|°|ø)?\d*"
                         r"(?:(?:[#b♯♭+-]|sus|add)\d+)*(?:/[A-G][#b♯♭]?)?")
@@ -66,25 +66,21 @@ def _systems(omr: Path) -> list[tuple[int, list[tuple[float, float, list]]]]:
     """Per sheet: its picture width, and per system (top staff line, interline, measures as
     (left, right, [(x, quarters)]))."""
     out = []
-    with zipfile.ZipFile(omr) as z:
-        names = sorted((n for n in z.namelist() if re.fullmatch(r"sheet#\d+/sheet#\d+\.xml", n)),
-                       key=lambda n: int(re.search(r"#(\d+)", n).group(1)))
-        for name in names:
-            xml = z.read(name).decode("utf-8")
-            d = float(re.search(r'<interline [^>]*main="(\d+)"', xml).group(1))
-            width = int(re.search(r'<picture width="(\d+)"', xml).group(1))
-            sheet = []
-            for system in re.findall(r"<system .*?</system>", xml, re.S):
-                lines = re.search(r"<lines>.*?</lines>", system, re.S)
-                top = min(float(y) for y in re.findall(r'y="(\d+(?:\.\d+)?)"', lines.group(0))) if lines else 0.0
-                stacks = []
-                for left, right, body in re.findall(r'<stack id="\d+" left="(\d+)" right="(\d+)"[^>]*>(.*?)</stack>',
-                                                    system, re.S):
-                    slots = [(int(left) + int(x), 4 * Fraction(t))
-                             for x, t in re.findall(r'x-offset="(\d+)" time-offset="(\d+(?:/\d+)?)"', body)]
-                    stacks.append((int(left), int(right), slots))
-                sheet.append((top, d, stacks))
-            out.append((width, sheet))
+    for xml in sheets(omr):
+        d = float(INTERLINE.search(xml).group(1))
+        width = int(PICTURE.search(xml).group(1))
+        sheet = []
+        for system in re.findall(r"<system .*?</system>", xml, re.S):
+            lines = re.search(r"<lines>.*?</lines>", system, re.S)
+            top = min(float(y) for y in re.findall(r'y="(\d+(?:\.\d+)?)"', lines.group(0))) if lines else 0.0
+            stacks = []
+            for left, right, body in re.findall(r'<stack id="\d+" left="(\d+)" right="(\d+)"[^>]*>(.*?)</stack>',
+                                                system, re.S):
+                slots = [(int(left) + int(x), 4 * Fraction(t))
+                         for x, t in re.findall(r'x-offset="(\d+)" time-offset="(\d+(?:/\d+)?)"', body)]
+                stacks.append((int(left), int(right), slots))
+            sheet.append((top, d, stacks))
+        out.append((width, sheet))
     return out
 
 

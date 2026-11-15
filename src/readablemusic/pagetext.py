@@ -28,7 +28,7 @@ from typing import NamedTuple
 import music21 as m21
 import pypdfium2 as pdfium
 
-from .textlayer import Char, text_chars
+from .pdf import SPACE, Char, text_chars
 
 LABELS = {
     "composer": r"music\b|\b(composed|composer|melody)\b|לחן|מוזיקה",  # OCR can stick a letter to 'music'
@@ -40,7 +40,6 @@ RIGHTS = r"©|\(c\)|copyright|all rights|used by permission"
 FURNITURE = (r"^(v|ver|version)\.?\s*\d|\bstock\b|\bno\.\s*\d"  # version and catalogue numbers
              r"|^\d{1,4}([./-]\d{1,4}){0,2}$")  # page numbers and dates
 GAP = 1.5  # a horizontal gap of this many font heights separates two pieces of text on a line
-SPACE = 0.2  # a gap of this many font heights between letters is a word space
 CENTRE = 0.2  # share of the page width around the middle that counts as centred
 SIMILAR = 0.7  # difflib ratio above which a text direction repeats text taken off the page
 PAD = 1.0  # points around a line of text when it is whitened

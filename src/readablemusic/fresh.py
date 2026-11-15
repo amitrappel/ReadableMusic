@@ -13,7 +13,6 @@ draft does (apply). The edge of the photo cut off the labels ("…ss"), so Claud
 staves of all systems at once, from their left ends side by side.
 """
 
-import json
 import os
 import xml.etree.ElementTree as ET
 import zipfile
@@ -24,14 +23,29 @@ from typing import Callable
 
 from PIL import Image
 
+from . import claude
+from .audiveris import read_mxl, write_mxl
 from .chords import Chord
+from .musicxml import CLEFS, TIME, clef_element, parse, shown, systems_of
+from .pages import TARGET_INTERLINE
 from .progress import Step
+from .reader import (
+    ABOVE,
+    ALSO,
+    DIVISIONS,
+    FORMAT,
+    MAX_ZOOM,
+    STEMS,
+    SYLLABLES,
+    apply,
+    ask,
+    doubts,
+    level,
+    page_systems,
+    parse_voice,
+    spaces,
+)
 from .reader import SCHEMA as DRAFTED
-from .reader import (ABOVE, ALSO, DIVISIONS, FORMAT, MODEL, STEMS, SYLLABLES, _ask, _image, _spaces, apply, doubts, level,
-                     page_systems, parse_voice, systems_of)
-from .reread import CLEFS, TIME
-from .scale import TARGET_INTERLINE
-from .vision import _shown
 
 PROMPT = f"""The image shows one system of an a cappella choir score, handwritten or printed, perhaps
 photographed at an angle. Read it carefully and write it out.
@@ -82,16 +96,14 @@ def poor(mxl: Path, omr: Path) -> str:
     """Why Audiveris's reading cannot be Claude's draft ("" if it can): its systems are not
     those on the page, or its staves hold more rests than notes where they are shown."""
     try:
-        with zipfile.ZipFile(mxl) as z:
-            text = z.read(next(n for n in z.namelist() if n.endswith(".xml") and not n.startswith("META-INF"))).decode("utf-8")
-        root = ET.fromstring(text[text.index("<score-partwise"):])
+        _, root = parse(read_mxl(mxl)[1])
         systems, places = len(systems_of(root)), len(page_systems(omr))
     except (OSError, ValueError, StopIteration, ET.ParseError, zipfile.BadZipFile):
         return ""
     notes = rests = 0
     for part in root.findall("part"):
-        for m, shown in zip(part.findall("measure"), _shown(part)):
-            for n in m.iter("note") if shown else ():
+        for m, printed in zip(part.findall("measure"), shown(part)):
+            for n in m.iter("note") if printed else ():
                 notes += n.find("pitch") is not None
                 rests += n.find("rest") is not None
     why = [f"{places} systems on the page, {systems} in the score"] if systems != places else []
@@ -116,16 +128,6 @@ def _length(events: list[dict]) -> int:
 
 def _time(quarters: Fraction) -> str:
     return f"{quarters.numerator}/4" if quarters.denominator == 1 else f"{2 * quarters}/8" if (2 * quarters).denominator == 1 else ""
-
-
-def _clef(name: str) -> ET.Element:
-    sign, line, octave = CLEFS.get(name, CLEFS["treble"])
-    clef = ET.Element("clef")
-    ET.SubElement(clef, "sign").text = sign
-    ET.SubElement(clef, "line").text = str(line)
-    if octave:
-        ET.SubElement(clef, "clef-octave-change").text = str(octave)
-    return clef
 
 
 def build(answers: list[dict]) -> tuple[ET.Element, list[list[int]], list[dict], list[tuple[int, int]]]:
@@ -182,7 +184,7 @@ def build(answers: list[dict]) -> tuple[ET.Element, list[list[int]], list[dict],
                         ET.SubElement(time, "beats").text = beats
                         ET.SubElement(time, "beat-type").text = kind
                     if not k:
-                        attributes.append(_clef(info["clef"]))
+                        attributes.append(clef_element(*CLEFS.get(info["clef"], CLEFS["treble"])))
                     ET.SubElement(attributes, "staff-details", {"print-object": "yes" if s == own else "no"})
                 rest = ET.SubElement(m, "note")
                 ET.SubElement(rest, "rest", measure="yes")
@@ -194,7 +196,7 @@ def build(answers: list[dict]) -> tuple[ET.Element, list[list[int]], list[dict],
         number = {m["number"]: str(k + 1) for m, k in zip(a["measures"], systems[s])}
         measures = []
         for m, k in zip(a["measures"], systems[s]):
-            at_rest = [", ".join("r " + x[2:] for x in _spaces(lengths[k], DIVISIONS))]
+            at_rest = [", ".join("r " + x[2:] for x in spaces(lengths[k], DIVISIONS))]
             given = {x["staff"]: [v for v in x["voices"] if v.strip()] for x in m["staves"] if 1 <= x["staff"] <= staves[s]}
             measures.append({"number": number[m["number"]], "staves": [
                 {"staff": p + 1, "voices": (given.get(p + 1 - offset) if owner[p][0] == s else None) or at_rest}
@@ -233,15 +235,15 @@ def name_staves(client, image: Image.Image, answers: list[dict], log) -> float:
     the edge of נערה במשקפים was now Alto 2, now Soprano 2. Return the cost."""
     counts = ", ".join(str(len(a["staves"])) for a in answers)
     try:
-        response = client.messages.create(
-            model=MODEL, max_tokens=8000,
-            messages=[{"role": "user", "content": [_image(image), {"type": "text", "text": NAMING.format(counts)}]}],
-            output_config={"format": {"type": "json_schema", "schema": NAMED}})
-        named = json.loads(next(b.text for b in response.content if b.type == "text"))["systems"]
+        got, cost, stop = claude.answer(client, [{"role": "user", "content": [
+            claude.image_block(image, MAX_ZOOM), {"type": "text", "text": NAMING.format(counts)}]}], NAMED, 8000)
     except Exception as e:  # the names each system's reading gave stay
         log(f"Claude could not name the staves: {e}")
         return 0.0
-    cost = (response.usage.input_tokens * 4 + response.usage.output_tokens * 20) / 1e6
+    if got is None:
+        log(f"Claude could not name the staves ({stop}, ${cost:.3f})")
+        return cost
+    named = got["systems"]
     if [len(n) for n in named] != [len(a["staves"]) for a in answers]:
         log(f"Claude named other staves than it read (${cost:.3f}); their names stay")
         return cost
@@ -272,7 +274,7 @@ def read_fresh(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
             page = sheets[sheet]
             image = level(page.crop(tuple(round(v * page.width / width) for v in box)), slope)
             prompt = PROMPT.replace("{first}", str(first))
-            answer = _ask(client, image, "", log, prompt=prompt, schema=SCHEMA)
+            answer = ask(client, image, "", log, prompt=prompt, schema=SCHEMA)
             if not answer or not answer["measures"]:
                 log(f"Claude could not read system {len(images) + len(answers) + 1}; it is left out")
                 continue
@@ -297,7 +299,7 @@ def read_fresh(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
                 log(Step(f"Claude is reading system {s + 1} again", "Some of its measures do not add up to the time "
                          "signature, so Claude reads it once more."))
                 again += 1
-                second = _ask(client, image, "", log, answer, wrong, prompt, SCHEMA)
+                second = ask(client, image, "", log, answer, wrong, prompt, SCHEMA)
                 if second and len(second["measures"]) == len(answer["measures"]) and len(second["staves"]) == len(answer["staves"]):
                     cost += second["cost"]
                     answers[s] = {**second, "cost": answer["cost"] + second["cost"],
@@ -307,12 +309,7 @@ def read_fresh(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
         parts = root.findall("part")
         log(f"Claude read {len(answers)} system(s) itself, {again} of them twice (${cost:.2f})")
         rewritten, chords = apply(parts, systems, renumbered, log)
-        with zipfile.ZipFile(mxl) as z:
-            name = next(n for n in z.namelist() if n.endswith(".xml") and not n.startswith("META-INF"))
-        with zipfile.ZipFile(mxl, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr(name, '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode"))
-            z.writestr("META-INF/container.xml", '<?xml version="1.0" encoding="UTF-8"?><container>'
-                       f'<rootfiles><rootfile full-path="{name}"/></rootfiles></container>')
+        write_mxl(mxl, read_mxl(mxl)[0], '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode"))
         return rewritten, chords
     except Exception as e:  # Audiveris's reading stays
         log(f"Could not have Claude read the systems itself: {e}")

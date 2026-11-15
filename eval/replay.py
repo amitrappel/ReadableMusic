@@ -1,0 +1,115 @@
+"""Run the pipeline again on the Audiveris results saved in work/samples, without Audiveris
+or Claude, and keep everything it writes, so that two versions of the code can be compared.
+
+Usage: uv run python -X utf8 eval/replay.py LABEL [name-substring ...]
+Writes work/replay/LABEL/<sample>/: the MusicXML (with its dates and random part ids
+evened out), the PDF, a hash of each entry of the Audiveris project as corrected, the
+corrected .mxl and the log. Then compare two runs with `diff -r work/replay/A work/replay/B`.
+
+To compare with a committed version, check it out beside the project and put its source
+first on the path for one of the runs:
+    git worktree add --detach ../before HEAD
+    PYTHONPATH=../before/src uv run python -X utf8 eval/replay.py before
+Audiveris is replaced by the saved project and export, and the export after the PDF's
+corrections returns the saved .mxl, so those corrections show in the project's hashes only.
+"""
+
+import hashlib
+import os
+import re
+import shutil
+import sys
+import time
+import traceback
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+os.environ.pop("ANTHROPIC_API_KEY", None)
+os.environ.setdefault("TESSDATA_PREFIX", str(ROOT / "tools" / "tessdata"))
+
+import reportlab.rl_config  # noqa: E402
+
+reportlab.rl_config.invariant = 1  # PDFs without dates or random ids
+
+import readablemusic  # noqa: E402
+from readablemusic import audiveris  # noqa: E402
+from readablemusic.engrave import to_pdf  # noqa: E402
+from readablemusic.pipeline import transcribe  # noqa: E402
+
+SAMPLES = ROOT / "work" / "samples"
+RAW = ROOT / "samples" / "raw"
+OUT = ROOT / "work" / "replay"
+RUN = OUT / "run"  # the same folder for every label, so that the logs compare
+
+
+def normalise(xml: str) -> str:
+    xml = re.sub(r"<encoding-date>[^<]*</encoding-date>", "<encoding-date/>", xml)
+    ids: dict[str, str] = {}
+    for m in re.finditer(r'\bid="(P[0-9a-fA-F]+)"', xml):
+        ids.setdefault(m.group(1), f"P{len(ids) + 1}")
+    return re.sub(r'\b(id|part)="(P[0-9a-fA-F]+)"', lambda m: f'{m.group(1)}="{ids.get(m.group(2), m.group(2))}"', xml)
+
+
+def hashes(omr: Path) -> str:
+    with zipfile.ZipFile(omr) as z:
+        return "".join(f"{name} {hashlib.sha1(z.read(name)).hexdigest()}\n" for name in sorted(z.namelist()))
+
+
+def replay(saved: Path, raw: Path, dest: Path) -> None:
+    stem = next(saved.glob("*.mxl")).stem
+
+    def saved_transcribe(image: Path, out_dir: Path) -> list[Path]:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        mxl, omr = out_dir / f"{image.stem}.mxl", out_dir / f"{image.stem}.omr"
+        shutil.copy(saved / f"{stem}.omr", omr)
+        shutil.copy(saved / f"{stem}.mxl", mxl)
+        audiveris.header_clefs(mxl, omr)
+        return [mxl]
+
+    def saved_export(omr: Path, out_dir: Path) -> list[Path]:
+        mxl = out_dir / f"{omr.stem}.mxl"
+        audiveris.header_clefs(mxl, omr)
+        return [mxl]
+
+    audiveris.transcribe, audiveris.export = saved_transcribe, saved_export
+    shutil.rmtree(RUN, ignore_errors=True)
+    lines = []
+    try:
+        for xml in transcribe([raw], RUN, log=lambda m: lines.append(str(m))):
+            lines.append(f"PDF pages: {to_pdf(xml, xml.with_suffix('.pdf'))}")
+            (dest / xml.name).write_text(normalise(xml.read_text(encoding="utf-8")), encoding="utf-8")
+            shutil.copy(xml.with_suffix(".pdf"), dest / xml.with_suffix(".pdf").name)
+        for omr in (RUN / "work").glob("*.omr"):
+            (dest / "omr-entries.txt").write_text(hashes(omr), encoding="utf-8")
+        for mxl in (RUN / "work").glob("*.mxl"):
+            (dest / "work-mxl.xml").write_text(audiveris.read_mxl(mxl)[1], encoding="utf-8")
+    except Exception:
+        lines.append("FAILED\n" + re.sub(r'File "[^"]*[\\/](readablemusic[\\/][^"]*)"', r'File "\1"',
+                                         traceback.format_exc()))
+    (dest / "log.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def main() -> None:
+    label, wanted = sys.argv[1], sys.argv[2:]
+    print(f"readablemusic from {Path(readablemusic.__file__).parent}", flush=True)
+    for folder in sorted(p for p in SAMPLES.iterdir() if p.is_dir()):
+        saved = folder / "work"
+        if not any(saved.glob("*.mxl")) or (wanted and not any(w in folder.name for w in wanted)):
+            continue
+        stem = next(saved.glob("*.mxl")).stem
+        raw = next((p for p in RAW.iterdir() if p.stem == stem), None)
+        if raw is None:
+            print(f"no input in samples/raw for {folder.name}", flush=True)
+            continue
+        dest = OUT / label / folder.name
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.mkdir(parents=True)
+        start = time.monotonic()
+        replay(saved, raw, dest)
+        failed = "FAILED" in (dest / "log.txt").read_text(encoding="utf-8")
+        print(f"{time.monotonic() - start:5.0f}s  {'FAILED' if failed else 'ok    '}  {folder.name}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

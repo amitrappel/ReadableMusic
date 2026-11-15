@@ -3,8 +3,18 @@ from reportlab.pdfgen import canvas
 
 from readablemusic.engrave import to_pdf
 from readablemusic.ocr import restores_letters
-from readablemusic.pagetext import (Bounds, Item, Line, add_directions, drop_repeated_text, header_lines,
-                                    measure_places, read_page_text, sort_text, write_page_text)
+from readablemusic.pagetext import (
+    Bounds,
+    Item,
+    Line,
+    add_directions,
+    drop_repeated_text,
+    header_lines,
+    measure_places,
+    read_page_text,
+    sort_text,
+    write_page_text,
+)
 
 BOUNDS = Bounds(top=130, first=150, last=700, bottom=760)  # on a page 800 pt high
 
