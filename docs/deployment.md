@@ -120,11 +120,4 @@ The three samples together peaked at 1.5 GB.
 
 ## Open items
 
-- Delete the `hosting` branch on GitHub. It was merged into `master` and Railway no longer
-  uses it; Claude Code's permission check blocked deleting it.
-- A blank page fails with the generic "Recognition failed": `_otsu` in `scale.py` raises
-  "All-NaN slice" on an image with a single gray level. Real scans do not hit this.
-- On Windows, `uv run readablemusic` crashes after recognition when its output is
-  redirected and the credits hold Hebrew: printing them (`pipeline.py`, "Text on the
-  page") fails in the console's cp1252. Nothing is written. Set `PYTHONUTF8=1` until fixed.
-- No CAPTCHA, and no volume: see above.
+See "The server and the command line" in [open-issues.md](open-issues.md).

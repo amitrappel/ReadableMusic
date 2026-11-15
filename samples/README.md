@@ -1,21 +1,14 @@
 # Sample scans
 
-Put sample sheets here. Everything in this folder except this README is
-git-ignored, because sheet music is often copyrighted and this repository
-is public.
+Put sample sheets in `samples/raw/`: `.pdf`, `.png`, `.jpg`, `.tif`. Everything in this
+folder except this README is git-ignored, because sheet music is often copyrighted and
+this repository is public.
 
-Layout:
+`uv run python eval/samples.py [name ...]` converts them into `work/samples/<name>/`,
+which is where the results are read and compared with the originals. There are no answer
+keys for these; the answer-key evaluation uses Bach chorales from music21 (see
+[docs/design.md](../docs/design.md), "Testing").
 
-```
-samples/
-  raw/            # the scans as you have them: .pdf, .png, .jpg, .tif
-  truth/          # optional: hand-corrected .musicxml with the same base name
-```
-
-For each sample, a short note in the file name helps, e.g.
-`raw/adon-olam_SATB-separate_phone-photo.jpg` or
-`raw/erev-shel-shoshanim_SA-shared-staff_photocopy.pdf`.
-
-Useful variety: separate staff per voice, two voices sharing one staff,
-Hebrew lyrics, English lyrics, mixed, several verses, phone photos,
-photocopies, low-resolution scans.
+Useful variety: separate staff per voice, two voices sharing one staff, Hebrew lyrics,
+English lyrics, mixed, several verses, phone photos, photocopies, low-resolution scans,
+handwriting.

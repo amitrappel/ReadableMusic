@@ -1,0 +1,904 @@
+# History
+
+What was built, tried and found, phase by phase and round by round, oldest first. Each
+round started from the user's review of real samples. [design.md](design.md) describes the
+result as it is now, and [open-issues.md](open-issues.md) what is still wrong.
+
+Module names are as they were at the time. Since 2026-11-15, `textlayer.py` and
+`symbols.py` are `pdf.py`; `scale.py` and `cleanup.py` are in `pages.py`; and `lyrics.py`
+is in `tidy.py`. `credits.py` (round 2) became `pagetext.py` in round 3. There is no
+round 4 write-up: `work/samples-round4` was the run kept for comparison before round 5.
+
+
+## Phase 0 findings (2026-10-27)
+
+### Samples
+
+Five arrangements, 86 pages (`samples/raw/`, not in git). All are clean PDFs
+exported from notation software, not scans. Large modern a cappella scores:
+8-12 staves per system (solo, divided SATB, often two voices per staff), plus a
+vocal percussion staff and chord symbols. Lyrics are English or transliterated
+Hebrew in Latin letters. Most PDFs contain the lyrics as real text with
+positions; some pages have them as outlines (no text).
+
+Decisions after review:
+- Inputs: both clean PDFs and real scans/photos.
+- Lyrics: English (Latin script) first; Hebrew script later.
+- Percussion staves and chord symbols: ignored.
+
+### Engine research
+
+Audiveris remains the choice. As of October 2026 it is the only free engine
+that handles full multi-staff pages, writes MusicXML and reads lyrics. Neural
+alternatives do not fit 10-staff vocal scores: homr (pitch and rhythm only, simple
+music), SMT (piano, outputs **kern), LEGATO (outputs ABC; weights unclear).
+Latest Audiveris is **5.11.0** (July 2026).
+
+Setup notes:
+- The Windows console MSI can be unpacked without installing:
+  `msiexec /a <msi> /qn TARGETDIR=<dir>`; run `Audiveris/Audiveris.exe -batch -transcribe -export -output <dir> -- <image>`.
+- No OCR languages are bundled in that package. Download `eng.traineddata` from
+  `tesseract-ocr/tessdata` and set `TESSDATA_PREFIX` to its folder, otherwise
+  lyrics are silently skipped.
+
+### Results on clean pages (one page per sample)
+
+- 20-70 s per page on this PC, depending on resolution.
+- All systems, staves and measures found on all five pages. Full-measure rests correct.
+- Stemmed notes, beams, 16ths and lyrics: mostly correct. Lyrics need fixing
+  (OCR typos like `tlf`/`tif`, `D00n`/`Doon`; some syllables with extender lines missed).
+- Hurricane: whole notes often read as rests. Not seen in the other samples.
+- Part names from OCR are unreliable on later pages (`SI`, `82`, `BZ`); take them from page 1.
+- Two-note chords on one staff: second note sometimes dropped.
+- Staff spacing ("interline") matters most. Target **about 20-30 px**: 300 DPI gave
+  13-17 px on the densest scores, and 450 DPI did not improve results further.
+
+### Results on synthetic bad scans
+
+Pages were degraded to 200 DPI, skewed 1.8°, given a shadow, grain, specks,
+blur and JPEG compression, then compared with the clean-page result.
+
+| Page | Interline | Notes matching clean result |
+|---|---|---|
+| נועדת לי p4, as is | 14 px | 61-98% per part |
+| נועדת לי p4, upscaled 2x | 28 px | 84-100% per part |
+| Michtav p2, as is | 11 px | collapses (wrong part count) |
+| Michtav p2, upscaled 2x | 23 px | still collapses (15 parts instead of 9) |
+
+Michtav has 1 px staff lines, which almost vanish after degrading. Upscaling alone
+is not enough there; real cleanup (binarisation, line repair) is needed.
+
+### Consequences for Phase 1
+
+1. Two input routes:
+   - **Clean PDF**: render at a DPI chosen so the interline is about 20-25 px, and take lyrics
+     from the PDF text layer where present (exact, no OCR). OCR only for outlined pages.
+   - **Scan/photo**: measure interline, upscale to target, then cleanup. Michtav-degraded
+     is the benchmark page for cleanup work.
+2. Evaluation needs ground truth. Exact MusicXML exported from the arrangers'
+   notation files would be ideal; otherwise hand-corrected pages.
+3. Lyrics correction in the browser stays essential: OCR lyrics are about 60-90% right.
+4. Process the whole PDF as one Audiveris book, not page by page, so that time and key
+   signatures and part names carry over.
+
+## Phase 1 progress (2026-10-27)
+
+### Pipeline (`uv run readablemusic INPUT... -o OUT`)
+
+1. **Pages** (`pages.py`): PDFs rendered with pypdfium2 at a DPI chosen so staff lines
+   are about 24 px apart; scans rescaled to the same target, with one scale per document
+   taken from the page with the most staff evidence. Pages capped below Audiveris's
+   20-megapixel limit. All pages go to Audiveris as one multi-page TIFF (one "book"), so
+   time signatures and part names carry over.
+2. **OMR** (`audiveris.py`): Audiveris 5.11.0 batch mode. `scripts/fetch_tools.py` puts
+   Audiveris and the English OCR data in `tools/` on Windows.
+3. **Part merge** (`parts.py`): Audiveris joins staves across systems only when their
+   OCR'd names match exactly, so a 9-staff score came out as 46 parts. Each system's
+   visible staves are now aligned, in order, to one list of voices with a fuzzy name match
+   ("B l" = "Bl" = "B1", "Tenorl" = "T1", unnamed staves follow order). Percussion
+   staves are dropped. Clef and key are restated only where they change.
+4. **Lyrics clean-up** (`lyrics.py`): Unicode normalisation (OCR ligatures like "ﬁ")
+   and niqqud removal.
+5. **PDF** (`engrave.py`): Verovio lays out A4 pages with 5 mm staves, svglib/reportlab
+   writes a vector PDF.
+
+### Decisions taken after research
+
+- Audiveris reads PDFs itself, but rendering ourselves lets one route serve PDFs and
+  scans and lets us choose the DPI per document.
+- Engraver: Verovio, not MuseScore. Lighter on a server, and the same engine runs in
+  the browser for the correction screen. Verovio keeps MusicXML note ids in its SVG,
+  so a clicked syllable can be traced to its note.
+- Lyrics from the PDF text layer: postponed. OCR is already 90-99% on clean pages and the
+  correction screen covers the rest.
+
+### Evaluation (`eval/`)
+
+Answer keys come from six Bach chorales bundled with music21, rendered with Verovio as
+four staves, as two shared staves (S+A, T+B), and as synthetic bad scans.
+
+| Variant | Notes F1 | Lyrics |
+|---|---|---|
+| Clean, 4 staves | 98.6% | 89.9% |
+| Shared staves | 98.1% | 88.8% |
+| Bad scans | 90.8% | 80.2% |
+
+Lyric averages are pulled down by one piece (bwv104.6) whose verse numbering differs
+between halves; the recognised text itself is good. Run with
+`uv run python eval/build_set.py 6` then `uv run python eval/run.py`.
+
+### Known issues
+
+- Staff labels are not printed in the PDF; merged part names can be raw OCR (`T11`).
+- Page header text is sometimes OCR'd as a text direction inside the music.
+- Mostly empty, noisy scanned pages are still weak (bwv10.7 bad scan: 61% notes).
+- Two-note chords on one staff sometimes lose a note.
+- About 50 s per page on this PC.
+
+## Phase 2 progress: web MVP (2026-10-27)
+
+Run with `uv run readablemusic-web` and open http://127.0.0.1:8000.
+
+### What it does
+
+1. **Upload** (`/`): a PDF or page images. Limits: 50 MB, PDF and common image types.
+2. **Wait** (`/jobs/<id>`): the page polls the job status. One conversion runs at a time.
+   Results are deleted after 24 hours.
+3. **Correct the lyrics** in the browser:
+   - Click a note or syllable: a small box opens with one field per verse.
+     `Tab`/`Shift+Tab` move to the next/previous note of the same voice, `Enter` closes,
+     `Esc` cancels. A trailing `-` means the word continues on the next note.
+     An empty field removes the syllable; typing under a note without one adds it.
+   - "Edit a line as text": the lyrics of one part, voice and verse as plain text
+     (`Hel-lo world`), for fast retyping. The syllable count must match the notes
+     that already have lyrics, and a live counter shows it.
+4. **Save**: the edited MusicXML goes to the server, which engraves a new PDF.
+   The MusicXML and PDF downloads then include the corrections.
+
+### Decisions taken after research
+
+- **FastAPI + plain HTML/JS, no build step.** Verovio's browser build (6.3.0, the same
+  version as the Python package) loads from jsDelivr as one script.
+- **Edits happen in the browser, on the MusicXML itself.** The page parses the file with
+  `DOMParser`, edits `<lyric>` elements, and sends the whole file back. This replaced
+  the first idea (send edit lists, apply them with music21): less code, and no lossy
+  round-trip. To map clicks to notes, the page numbers the `<note>` elements of the copy
+  it renders (`n0`, `n1`, ...); Verovio keeps those ids in its SVG.
+- **Job runner: one worker thread inside the server**, with status in a JSON file per job.
+  Audiveris uses all cores, so running jobs one at a time loses nothing. A real queue
+  (Redis/RQ) waits for the deployment phase.
+
+### Fixed along the way
+
+- Verovio sets its font path only in the thread that imports it, so engraving failed in
+  worker threads. `engrave.py` now sets the path on each toolkit.
+
+### Testing
+
+- `tests/test_web.py`: upload, status, downloads, saving an edit, bad input, failed jobs
+  (with recognition replaced by a tiny generated score).
+- Checked by hand in Edge, driven by Playwright, on a 2-page chorale: click edit, `Tab`,
+  line edit, save, and the saved MusicXML and new PDF.
+
+### Known issues
+
+- Part names are often the placeholder "Voice" when OCR missed the staff labels.
+- The edit box can cover the staff below the clicked note.
+- The line editor cannot add syllables that OCR missed; add those by clicking the note.
+- No CAPTCHA yet. Size, page and rate limits came with hosting; see
+  [deployment.md](deployment.md).
+
+## Real samples, round 1 (2026-10-28)
+
+17 PDFs in `samples/raw` (140 pages): 12 clean exports from notation software, 1 scan
+with no text layer, several hymnal-style scans; 5 with Hebrew titles or lyrics.
+Run with `uv run python eval/samples.py`; compare the output PDFs with the originals.
+
+### Failures fixed
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Hebrew-named files failed in seconds | Audiveris's Windows launcher garbles non-ASCII paths; Verovio cannot open them either | Audiveris works on an ASCII copy in a temp folder; Verovio gets the text, not the path |
+| Hurricane crashed after recognition | music21 re-notation on write trips over voice numbering | Write with `makeNotation=False`; Audiveris output is already notated |
+| A lyrics-only page failed the whole book | Audiveris stops at a page without staves | On failure, retry without pages with almost no staff evidence (not before: noisy music pages look the same) |
+| Audiveris hung for hours on one file | — | Time limit of 60 s + 180 s per page |
+| Re-export failed on one PDF | Control character in the PDF text | Keep printable characters only; on failure keep the OCR'd lyrics |
+| Off-by-one in binarisation | Otsu's threshold belongs to the dark class | `<=` instead of `<`; pure black-and-white pages were invisible before |
+
+### Quality fixes
+
+- **Titles, headers and footers** became lyrics or text directions (copyright lines
+  as Bass lyrics). `cleanup.py` now whitens the page above the first and below the last
+  staff line, beyond the first band of 3 empty interlines, capped at 6 interlines above
+  and 10 below. Staff lines are found column by column (five lines one interline apart),
+  so skewed scans and black banners do not mislead it, and pages with too few matches
+  are left alone.
+- **Chord symbols and long text directions** are removed (`tidy.py`), including chord
+  names read as plain text.
+- **Lyrics from the PDF text layer** (`textlayer.py`): Audiveris keeps each syllable's
+  box in its project file; the PDF characters inside that box replace the OCR'd value,
+  then the project is re-exported (5 s). Music-font characters (some programs draw
+  notes as text) are ignored. Clean English PDFs were already about 95% right
+  (Lida Rose: 19 of 457 syllables changed, e.g. `A11` -> `All`, `'10..` -> `no.`); a
+  Hebrew PDF got 353 of its syllables replaced by real Hebrew.
+- **Hebrew in the PDF**: bundled David Libre (OFL), which has Latin and Hebrew letters;
+  purely Hebrew text is reversed for reportlab, which draws left to right.
+
+The answer-key evaluation did not regress (clean 98.9% notes / 89.8% lyrics,
+shared staves 98.0% / 88.7%, bad scans 91.9% / 82.0%).
+
+### Still open
+
+- **Hebrew lyrics need Hebrew OCR in Audiveris.** With the English model, Audiveris
+  splits Hebrew lyrics wrongly (items spanning several syllables, syllables a note off);
+  the text layer fixes the letters but not the split.
+- Fair Phyllis draws barlines between the staves only (Renaissance style); Audiveris
+  finds 12 of about 40 measures.
+- Irish Blessing: some lyric lines are not detected as text at all.
+- Garbage text directions remain where symbols are OCR'd as text (`UL LL u u`).
+- Part names are often the placeholder "Voice".
+
+## Real samples, round 2 (2026-11-01)
+
+Driven by feedback on "Mamma Mia 2.0": five voices came out as twelve parts, and the
+credits (composer, arranger, ...) were lost.
+
+### Parts
+
+The first system names the singers (Shani, Yael, Salit, Guy, Doron) and the later ones
+the voices (S, Mezzo, A, T, B). Audiveris joins staves of different systems only when
+their names match, and it misread some names ("hdezzo", "13"), so it made 19 parts;
+our merge, which matched names, still left 12.
+
+- Systems that show as many staves as the fullest system are now matched **by position**,
+  whatever their names. Names only place the staves of systems with hidden staves, matched
+  against every name a voice has had so far.
+- The name on the first system becomes the part name and the most common other name the
+  abbreviation, which engravers print on the later systems: `Shani` / `S`.
+- In PDFs with text, the part names come from the text layer too (`hdezzo` -> `Mezzo`).
+  Audiveris exports names from its book-level part list, so that is renamed as well.
+
+Other samples gained full names with abbreviations (`Tenor 1` / `T1`), and האדון הרופא,
+which shows 3 staves in every system, now has 3 parts instead of 4.
+
+### Credits
+
+The page is blanked above the music before recognition, so credits are read from the PDF
+text layer (`credits.py`): runs of text above the first staff of page 1 are classified by
+their label (Music by, Words, arr., מילים, לחן, עיבוד, ...), the largest centred line is the
+title, other centred lines are subtitles, an unlabeled name on the right is the composer.
+Just above the first staff only labeled lines count, since tempo marks and section names
+sit there. Copyright lines anywhere below the first staff go to `<rights>`.
+
+They are written as MusicXML data (`work-title`, `creator`, `rights`) and as `credit`
+lines, which Verovio prints in the page header (title in bold, enlarged). Text directions
+or lyrics that repeat a credit (running titles on later pages) or a copyright are removed.
+
+Scans have no text layer and get no credits yet: that needs Tesseract, which we do not
+ship (Audiveris bundles it inside Java).
+
+### Lyrics
+
+- In PDFs with text, a lyric syllable with no text under it is a symbol read as text
+  (double sharps as `x`) and is removed.
+- Words that OCR left open (`pa...` marked as the start of a word) are closed; they were
+  drawn as a row of hyphens up to the next syllable, sometimes measures later.
+- Text drawn invisibly (the OCR layer scanners add) is no longer taken as the PDF's text;
+  האדון הרופא had its lyrics "corrected" with that layer's OCR errors.
+
+### Still open
+
+- Lyrics a staff away: "tum" under Doron at the bottom of a system became directions above
+  the next system's top staff.
+- Syllables split differently from the PDF (`pa m-pa` for `pa oom-pa`).
+- Credits for scans (Tesseract), and Hebrew PDFs with broken final letters (ם read as a
+  control character).
+
+## Text first, standard output (round 3, 2026-11-06)
+
+Two decisions by the project owner: separating text from music is a preliminary step, and
+the output does not imitate the original's layout but restructures every score into one
+readable standard form.
+
+### Text first
+
+`pagetext.py` runs before recognition and sorts every line in a PDF's text layer:
+
+| Group | What | Where it goes |
+|---|---|---|
+| Credits | title, subtitle, composer, lyricist, arranger, unlabeled names | standard header |
+| Rights and notes | copyright, text under the music of page 1, `*` footnotes | footnotes on page 1 |
+| Furniture | page numbers, dates, versions, catalogue numbers, running titles | dropped |
+| Music | tempo marks, `Verse 2`, `cresc.`, lyrics | left on the page for recognition |
+
+Text outside the music on later pages is furniture only if it repeats a credit or recurs
+from page to page; otherwise it is music. Blanking the margins used to delete such text
+(`Chorus 3`, `Bridge`), so it now spares those boxes, and whitens credits and furniture
+inside the band it keeps ("Music by: ABBA", "©2011" right under a system).
+
+Scans have no text layer: they still get only the geometric blanking, and no credits,
+until Tesseract is added.
+
+### Standard form
+
+- **Header:** title (bold) and subtitles centred; `Music:`, `Words and music:` and
+  `Arrangement:` on the right; `Words:` and unlabeled names on the left.
+- **Part names:** standard voice names only (Soprano, Mezzo-soprano, Alto, Tenor, Baritone,
+  Bass), numbered when a type occurs twice, abbreviated after the first system (S, Mz, A,
+  T, Bar, B). Roles such as Lead and Solo stay. A part with no voice type anywhere gets
+  one from its clef and range (a guess), and a staff holding two voices in at least a
+  quarter of its measures is named for both (`Soprano, Alto`). Four staves with no names
+  at all are S, A, T, B from the top, and a lone unnamed staff is just `Voice`. Names on
+  two lines (`Tenor` over `Lead`) come from the PDF text, since Audiveris reads only the
+  lower line. `Piano` is Audiveris's default for any braced pair, so it stays only on
+  parts with chords of three or more notes.
+- **Footnotes on page 1:** `Original part names: Soprano – Shani, ...`, notes, copyright.
+  They are `miscellaneous-field` and `rights` in the MusicXML. Verovio cannot print them,
+  so the PDF step draws them in a bottom margin, and the browser editor shows them under
+  the score.
+- **Page numbers:** drawn by the PDF step from page 2 on.
+- **Mixed Hebrew and Latin text** is ordered with `python-bidi`, replacing the reversal of
+  purely Hebrew text.
+
+### Results
+
+All 18 samples run. Note counts match round 2 on the 17 samples it covered, and the Bach
+evaluation is unchanged (notes/lyrics: satb 98.9/89.8, shared 98.0/88.7, bad 91.9/82.0).
+Lyric syllables mostly rise, for example +149 on You Will Be Found.
+
+Part names were then checked against the originals and fixed by recomputing them from
+saved recognition output, with one full run (Irish Blessing).
+
+### Still open
+
+- **Scans** have no credits and keep guessed names. Dr. Doolittle comes out as `Soprano,
+  Alto`, `Soprano`, `Baritone` where the page says `S. A.`, `T.`, `B.`.
+- **ניגע אל החלום:** its PDF loses final letters in the credits. (Its solo staff, on two
+  systems only, used to push every voice down a part. Clef and pitch now align such
+  systems when names say nothing.)
+- **Somethin' Stupid:** the octave-treble clefs are read as plain treble, so the two
+  voices are named Soprano and sound an octave high.
+- **Michtav le-achi:** a solo staff with no label is a guessed `Tenor`.
+- **אתה הצבת:** the handwritten treble clef is read as a bass clef in places, and the
+  pitches there are wrong.
+
+Unlabeled names in the header are now printed as they are, with no role: a name on the
+right was assumed to be the composer, which gave `Music: Billy Strange` on Somethin' Stupid.
+
+## OCR resolution, stray lyric lines, misread clefs (round 5, 2026-11-07)
+
+### Changes
+
+- **Credits on scans** are read with Tesseract (`tesserocr`, `eng` and `heb` data in
+  `tools/tessdata`); letters a PDF's text layer loses are repaired the same way.
+- **Title, credits and part names** can be edited in the browser ("Edit title and parts").
+- **OCR resolution:** Audiveris now tells Tesseract the scans are 300 dpi. Left unset,
+  Tesseract works as at 70 dpi and misses whole lyric lines (Irish Blessing: 24 of 62
+  syllables).
+- **Marks read as lyrics:** at that resolution fermatas come out as an `m` on a lyric line
+  of their own, which pushed the real words to verse 2 in that system. A system's lyric
+  line of at most two lone Latin letters is dropped and the verses renumbered from 1.
+  A lone Hebrew letter is a sung syllable and stays.
+- **Misread clefs:** a run of at most 12 measures in a clef other than its part's main
+  one is reread under the main clef when that brings its notes at least 3 semitones
+  nearer the rest of the part, or when it is an octave-up treble clef. Longer runs are
+  real changes (Lida Rose's treble pages) and stay.
+
+### Results
+
+All 18 samples run; note counts are unchanged. Evaluation (notes/lyrics):
+
+| Set | Round 3 | Round 5 |
+|---|---|---|
+| satb | 98.9 / 89.8 | 98.9 / 89.6 |
+| shared | 98.0 / 88.7 | 98.0 / 95.5 |
+| bad | 91.9 / 82.0 | 91.6 / 86.6 |
+
+Clefs were reread in 13 stretches: All My Loving (5), Dr. Doolittle (6), נועדת לי (1),
+אתה הצבת (1).
+
+### Still open
+
+- **A clef misread on every system** cannot be found this way, since there is nothing to
+  compare with. Dr. Doolittle's tenor staff is read as treble (it is octave treble), and
+  אתה הצבת's handwritten treble clef as bass, so the whole song is a 13th low. Its one
+  system read as octave treble now follows the rest. Both need a clef choice per part in
+  the browser, which the editor does not have yet.
+- **Scans:** אתה הצבת has no credits, Siyahamba's footnote is a fragment, and Dr.
+  Doolittle's title reads `Doglittle`.
+- **Dr. Doolittle names:** `Soprano, Alto`, `Soprano`, `Baritone` where the page says
+  `S. A.`, `T.`, `B.`; fixable in the browser.
+
+### Next steps
+
+1. **Clef per part in the browser.** Add a clef choice (treble, octave treble, bass, …) to
+   each part row of the "Edit title and parts" panel. Changing it rereads the part's notes
+   on the same staff positions, as `readablemusic.clefs.moved` does in Python. This fixes
+   אתה הצבת (bass → treble) and Dr. Doolittle's tenor (treble → octave treble).
+2. **Hosting.** The `hosting` branch's Dockerfile must fetch `heb.traineddata` (and
+   `eng.traineddata`) into `tools/tessdata`, as `scripts/fetch_tools.py` does locally;
+   without it credits on scans are not read. Merge `master` into `hosting` after that.
+3. **Smaller fixes:** credits on אתה הצבת, Siyahamba's footnote fragment, the title
+   `Doglittle`.
+4. **Lyric coverage** below 75% of letters remains on Michtav, ניגע and Hurricane; measure
+   again with this round's OCR resolution before choosing what to try.
+
+### How this round was checked
+
+- `uv run pytest -q` (43 tests).
+- `uv run python eval/run.py`: the Bach evaluation above.
+- `uv run python eval/samples.py [name ...]` into `work/samples` (delete a sample's PDF to
+  rerun it). `work/samples-round4` holds the run before this round for comparison.
+- The local server must be restarted to pick up pipeline changes.
+
+## Bar-by-bar review: accidentals, ties and lyrics from the PDF drawing (round 6, 2026-11-08)
+
+The user reads Fly Me to the Moon against the original from bar 1 and reports every
+difference. Each one is traced to Audiveris's own reading (the `.mxl` in `work/`) or to a
+later step, and fixed where it arises.
+
+### Findings
+
+| Bars | Mistake | Cause |
+|---|---|---|
+| 1 | `(swing)` missing | Audiveris did not read it, and page-text sorting left short text just above the first staff in the picture without keeping it |
+| 7 alto | lyric `doo` missing | the sharp touches the lyric; OCR boxed `oo` and took it for a verse number, which is linked to no note |
+| 7 alto | sharp missing | the same collision: Audiveris took the sharp into the text |
+| 11–12 tenor | tie missing | a long flat tie along the top staff lines; Audiveris found no curve |
+| 13–14 tenor | tie missing | the tie crosses a page break and is drawn in two halves; Audiveris found neither |
+
+### Changes
+
+- **Accidentals and ties from the PDF drawing** (`symbols.py`). Notation programs print
+  accidentals as characters of a music font, with the origin at the height of the note,
+  and draw ties as flat filled curves. Each accidental is matched to the notehead to its
+  right at that height; a missing one is added to Audiveris's project and a misread one
+  gets the printed shape. A curve whose ends land on two noteheads of one staff and pitch,
+  with no notehead between, becomes a tie. Half a tie at the end of a staff is paired with
+  the half at the start of the next system in the same part and pitch; on one page the
+  halves are linked as Audiveris links them, across pages Audiveris joins them on export.
+  The project is then exported again. Fonts read: Finale's Maestro and fonts laid out like
+  it (`œ` notehead, `#` sharp), and SMuFL fonts (Leland, Finale Maestro).
+- **Whole words from the text layer.** A syllable takes the letters next to it in the
+  PDF's text order, so a letter that OCR lost to a touching symbol comes back (`iss` →
+  `kiss`, `foun` → `found`); a space ends the word.
+- **Words read as verse numbers.** Audiveris reads `o`, `oo`, `lo`, `l` and Hebrew `ו` as
+  numbers and drops them from the lyrics. Where the text layer has letters there, the item
+  becomes a syllable of the chord above it, unless that chord already has one in the line.
+- **Directions above the staves.** Short text just above a page's first staff (at most 4
+  words, not chord symbols) is whitened like the credits and printed above the measure
+  under it, placed with the measure widths Audiveris exports. Text-layer PDFs only: on
+  scans OCR there can be high notes.
+- **Spacing** (user's request): staves 16 units apart instead of 12, systems 16 instead
+  of 4, lyric word space 2.0 instead of 1.2. Fly Me to the Moon keeps 4 pages, with 4
+  systems a page instead of 5.
+
+- **Clef, key and time in the browser** (`reread.py`, "Clef, key and time" in the editor).
+  A clef or key misread for a whole part spoils every note, and on a handwritten score
+  Audiveris cannot be relied on for either (אתה הצבת: treble read as bass, 3 flats and 3/8
+  not read). The user picks the clef of each one-staff part, the key and the time; the
+  notes keep their staff places and are read again on the server, their alterations
+  worked out from printed accidentals, earlier ones in the measure, ties and the key.
+
+- **Claude checks the first system** (`vision.py`, only with `ANTHROPIC_API_KEY`). Claude
+  Opus 5.5 gets the first page and, enlarged, the start of its first system, and returns
+  each staff's clef, the key, the time and the credits as JSON. Where it differs from the
+  recognised score, the score is read again as above: clefs when its staves match the
+  score's one for one (percussion staves left out), key and time only when the score does
+  not change them later. On scans its credits replace the OCR's.
+
+  Measured on page 1 of all 18 samples before building it (no answer key: every
+  difference checked by eye). On the whole page alone it found the 3 real mistakes and
+  miscounted Mamma Mia's 6 sharps as 7; with the enlargement it made no mistake. About
+  10,000 tokens in and 200 out: 4.5 cents a score.
+
+  | Sample | Corrected |
+  |---|---|
+  | אתה הצבת | bass → treble, key 0 → 3 flats, no time → 3/8; title, subtitle, composer where OCR had none |
+  | Fair Phyllis | tenor treble → treble-8 |
+  | Dr. Doolittle | tenor treble → treble-8; credits `Dr. Doglittle`, `Lyrics & wmusic` → `Dr. Doolittle`, `Words and music` |
+  | the other 15 | nothing: Claude agreed |
+
+### Results
+
+All 18 samples run. Every added accidental and tie was cropped from the original and
+checked by eye; none was wrong.
+
+| Sample | Accidentals | Ties | Syllables no longer verse numbers | Words completed |
+|---|---|---|---|---|
+| Fly Me to the Moon | 9 | 9 | 3 | 4 |
+| Irish Blessing | 5 | 0 | 0 | 0 |
+| Lida Rose | 10 | 0 | 2 | 0 |
+| Hurricane | 0 | 15 | 47 | 9 |
+| Mamma Mia | 0 | 3 | 10 | 0 |
+| Michtav le-achi | 0 | 10 | 47 | 5 |
+| Somethin' Stupid | 0 | 21 | 3 | 0 |
+| VCT Radioactive | 0 | 1 | 23 | 0 |
+| You Will Be Found | 0 | 44 | 12 | 17 |
+| נועדת לי | 2 | 5 | 39 | 2 |
+| ניגע אל החלום | 0 | 0 | 102 | 2 |
+| Fair Phyllis | 0 | 0 | 18 | 4 |
+
+Directions printed: `(swing)` (Fly Me to the Moon) and `Intro` (Irish Blessing). The
+answer-key evaluation is unaffected: its pages are images, which have no text layer or
+drawing to read.
+
+### Still open
+
+- **אתה הצבת (handwritten)** after choosing treble, 3 flats and 3/8 has the right pitches
+  but: eighths whose flags were missed are quarters, so most bars are too long; some notes
+  sit a step off (the C upbeat as D) and naturals are missed; the canon entry marks ②→
+  and ③→ are read as notes; the hand-lettered lyrics are garbled; title and credits are
+  missing (all but the rhythm can be fixed in the editor).
+
+- **Part names on scans:** Dr. Doolittle's `T.` and `B.` are not read, so its parts are
+  named from their range (tenor as Soprano, bass as Baritone). Claude returns the labels;
+  they are not used yet.
+- **Syllables Audiveris did not detect at all** are still missing, though the text layer
+  has them (Fly Me to the Moon, alto bar 15: `me`).
+- **Fonts not read:** MuseScore 2 (`MScore-20`, Somethin' Stupid) and LilyPond
+  (`Emmentaler`, Fair Phyllis) use their own codes for accidentals; Ave verum corpus draws
+  every symbol as a path. Their ties are read.
+- **Slurs** are not added, only ties.
+- **Fair Phyllis** draws barlines between the staves only; Audiveris finds 12 of about 40
+  measures.
+
+## Claude reads scans again; chord symbols (round 7, 2026-11-10)
+
+The user read Siyahamba against the original. Siyahamba is a scan at 118 DPI (802 × 1249
+pixels for the page): a staff space is about 6 pixels and the staff lines are thick and
+blurred.
+
+### Findings
+
+| Bars | Mistake | Cause |
+|---|---|---|
+| all | chord symbols (G, D7, C) missing | dropped on purpose until now (scope decision of 27 Oct, reversed) |
+| 0 | the alto's second D missing | Audiveris: the alto voice read as one quarter for two eighths |
+| 1 | no tie; the second chord an A instead of G and B | Audiveris: tie missed, chord a step off with a note lost |
+| 2 | no triplet in the upper staff, the tied D missing; the staves out of step | Audiveris: triplet bracket missed; in the lower staff an eighth read as a 16th |
+
+None of them comes from our later steps, and the PDF has no text layer or drawing to
+correct them from.
+
+### Changes
+
+- **Claude reads each system of a scan again** (`reader.py`). It gets the system cut from
+  the page and Audiveris's reading as text, one line per voice (`G4+B4 2~, G4+B4 8, F#4+A4 8`),
+  and writes the system out again in the same form, with its chord symbols. A measure whose
+  voices all add up replaces Audiveris's; lyrics stay in their voice at their onset, and
+  directions at theirs. Accidentals are printed where the key and the measure do not give
+  them; rewritten measures are beamed by music21. Runs only on scans (the pipeline's
+  `scanned`: no credits in the PDF's text) and with `ANTHROPIC_API_KEY`.
+- **Chord symbols** (`chords.py`). Audiveris reads few (2 of 9 on the first system of נועדת
+  לי) and misreads some, so its own stay dropped. On a notation program's PDF they come from
+  the text above each system's top staff, placed on the measure and time slot of Audiveris's
+  project under them; a score with chord names in fewer than a quarter of its measures has
+  rehearsal letters (A, B, C in You Will Be Found), not chords. On scans they come from
+  Claude. The PDF prints them as on the page, with b and # for the flat and sharp signs
+  the text font lacks.
+- **Chord names read as text with ♭ or ♯** are now dropped like the others (`B♭m7/A♭` was
+  printed as a direction in נועדת לי).
+- **Long credits beside the title** are wrapped (Claude's reading of Siyahamba's credits
+  ran into the title).
+
+### Results
+
+Measured before building, on Siyahamba and two chorales with known answers ($0.82):
+
+| Score | Audiveris | With Claude |
+|---|---|---|
+| Siyahamba | bars 0–2 wrong as reported; 3 of 14 chords | bars 0–2 right; 14 of 14 chords |
+| BWV 101.7, shared staves, 118 DPI | 98.3% of notes | 100% |
+| BWV 10.7, degraded scan | 61.1% | 64.3% |
+
+BWV 10.7 stays low because Audiveris missed a barline (21 measures for 22), which shifts
+every later measure; Claude keeps Audiveris's measures. Inside them it filled four empty
+measures and removed invented notes. Lyrics were unchanged once they were kept in their
+voice. A system costs about 5 cents; Siyahamba's page $0.21, plus $0.04 for the first-page
+check.
+
+Chords from the text: נועדת לי 139, matching the original on page 1 (B♭m, B♭m7/A♭, Gm7♭5,
+G♭, F7 on the third beat). No other notation-software sample prints chord symbols.
+
+### Second reading of Siyahamba
+
+| Bars | Mistake | Cause |
+|---|---|---|
+| 2 | `V1` printed under the notes, `God,` missing | Audiveris's OCR: a lyric line of its own for a misread word |
+| 3 | `ll D` and `c1` instead of the first and second endings | Audiveris's OCR of the brackets and chord names; its first ending was lost by `merge_parts`, which copied measures and not the part's brackets |
+| all | a note both parts sing has one stem, not two | Claude wrote such measures as one voice of chords |
+| 7, 8 | the alto's beamed eighths overlap the soprano's | music21's `makeBeams` also turns stems, and turned the alto's up |
+| all | words missing, the footnote and `Tune:` read as lyrics | Audiveris's OCR |
+
+Claude, asked separately, put the two stems of bar 2 on the wrong notes: at 118 DPI it
+cannot see them. Audiveris had them, as a second voice.
+
+Changes:
+
+- **Claude reads the text too.** Each event carries its syllables, one slot per line of
+  words under the staff (`D4 8 [Si-|We]`); the answer lists the other words printed in the
+  music (dynamics become dynamics), the first and second endings and the repeat signs.
+  In the measures Claude read these replace Audiveris's. Words that the images of two
+  systems both show are printed once, with the lower system.
+- **A lone note on a staff two parts share** (most of its notes chords on one stem) is
+  written in both voices, which prints its second stem as on the page.
+- Beams no longer turn stems; a tie over the barline ends on its pitch in whichever voice
+  holds it, and a tie with nothing to end on is dropped (one drew a line over four bars).
+- The second voice's triplet bracket is not printed over the first voice's.
+- `merge_parts` keeps a first or second ending that every part has over the same
+  measures. Audiveris's own, on notation-program PDFs, are in a part or two over measures
+  far apart (Hurricane 15, Mamma Mia 27) and stay dropped. The last ending is left open.
+- A word that goes on in another voice ends in a printed hyphen: Verovio draws hyphens
+  only within a voice, and drew one to the end of the system (15 syllables in 5 samples).
+- The first-page check reads the footnotes, which replace OCR's on scans; on a scan its
+  clef and key corrections are made before Claude reads the systems, and `fix_clefs` then
+  changes clef signs only. Claude's pitches are as printed: moving them under the corrected
+  clef put `01 - אתה הצבת` two octaves high.
+
+| Score | Lyrics before | Lyrics now |
+|---|---|---|
+| BWV 101.7, 118 DPI | 88.0% | 100% |
+| BWV 10.7, degraded | 92.8% | 98.7% |
+
+Notes stay at 100% and 64.3%. A system now costs about 7 cents ($1.07 for 17 systems).
+Siyahamba matches the original in bars 0–11 but for the open questions below.
+
+### אתה הצבת
+
+A handwritten canon, scanned at 151 DPI. The PDF draws it at 288 DPI, and it is turned by
+about one degree. The comparison was made bar by bar against the original, before the user's
+review; bars are numbered as in the output, the pickup as 1. Audiveris reads it with the wrong clefs, a 3/8 eighth as a quarter, and lyrics
+garbled; Claude's second reading (round 7) had most of it right.
+
+| Bars | Mistake | Cause |
+|---|---|---|
+| 25 | the last system (one bar, centred) missing | Audiveris: a staff that short is no staff, and once kept, its indent starts a score of its own |
+| 13–16, 25 | Audiveris's draft two octaves and a third high | Audiveris: no clef found on staff 4 (and 7), so it reads the notes as treble but writes no clef, and the bass clef before seems to go on |
+| 12, 16, 20, 24 | notes a step high, at the right end of the systems | Claude judges notes against level lines; the staff lines rise by about a staff space over a system |
+| 9, 10, 23 | single notes a step off (another run) | Claude: in every such case Audiveris had the head right |
+| 21 | two bars as one measure | Audiveris: a barline missed |
+| 1 | the C on a ledger line as D | the hand drew it close to the staff (Audiveris and Claude) |
+| 11, 25 | a quarter for an eighth, an eighth for a sixteenth | Claude, in one run of two: the flags are faint or missing |
+| all | slurs, fermatas missing; ①②③ as text or missing | slurs: never kept by `merge_parts`; the rest not asked for |
+
+Changes:
+
+- **Audiveris keeps short staves and does not start a new score at an indented system**
+  (`LinesRetriever.minStaffLength=10`, `ProcessingSwitches.indentations=false`; for all
+  inputs, not checked on the other samples).
+- **The clef each system's notes were read in is written at its start** where Audiveris
+  wrote none (`audiveris.header_clefs`, after every export). It changes a score only where
+  a staff had no clef and the clef before was another.
+- **Each system is turned level** before Claude sees it, by the slope of its staff lines in
+  Audiveris's project.
+- **Claude marks fermatas (`^`) and slurs (`(` `)`)** in its events; slurs are numbered
+  over barlines and systems, and kept by `merge_parts` where Claude rewrote the measures
+  (Audiveris's own slurs on notation programs' PDFs are still dropped). Circled numbers
+  print as the number in a circle; syllables keep their accents (híz, jéw).
+- **A measure that adds up to two bars**, with an event ending at the barline, becomes two.
+- **Claude looks again** at a system where a voice does not add up to the time signature
+  (the first and last measures may be short): one more request, which in the test fixed
+  both measures it was asked about.
+- **Audiveris's pitch is kept** for a lone note one step from Claude's lone note, on the
+  staff (not on ledger lines), where the voice has as many events in both. Asked to look
+  again at such a note, Claude kept its C for the D on the second line.
+
+Result: all 25 measures as on the page but bar 6 (A natural for A flat) and a fermata in
+bar 9 that belongs to the "(Finis 𝄐)" under it, which Claude puts on the system above
+despite being told. Claude's readings differ from run to run; the second run had other
+notes a step off, which the kept pitches mended. $0.30 for the 7 systems, one read twice.
+
+### Layout and staves
+
+Verovio put as many measures on a line as fit (14 of אתה הצבת) on margins of 3.5 mm. Now
+the margins are 20 mm at the sides, 15 at top and bottom, and the lines are broken where
+together they come nearest to each taking 60% of the line at Verovio's natural spacing
+(`engrave.line_breaks`, written into the MusicXML, so the editor, the PDF and the download
+agree). A first version put 4 measures on a line, or 3 where crowded: אתה הצבת's 3/8
+measures then took 11% to 30% of a line, stretched to three to nine times their width; now
+it has lines of 8, 8 and 9, האדון הרופא and Siyahamba 3 or 4. A line also tends to start at
+a rehearsal mark or a canon's entry (①②③ of אתה הצבת, every 8 measures). In the editor, **Staves** spreads the voices over more staves or gathers them onto
+fewer (`staves.py`): SATB on two staves is S A | T B, on three S | A | T B. Tried on
+Siyahamba and האדון הרופא, the only samples here with several voices.
+
+### האדון הרופא (page 1)
+
+A clean scan, SATB on three staves (S A shared, T in the treble 8, B), with a lyrics page
+after the music. Only page 1 was run, to save money: $0.68, then $0.49 after the clef fix.
+
+| Bars | Mistake | Cause |
+|---|---|---|
+| all | the tenor an octave high on some systems and right on others, named Alto | Audiveris read the tenor's treble 8 as treble, two C clefs and a treble with an 8 above, and the bass as a treble 8va on systems 3 and 4; it made system 4's top staff a part of its own ("TI]"), so the first measure had four parts for three staves and Claude's first-page clefs (right: treble, treble-8, bass) were not used |
+| 7 | the segno a box; the boxed A and B missing | the text font has no segno; tidy drops "A" and "B" as chord names |
+| — | the bass named Baritone | its range; Audiveris read no part names |
+
+Changes:
+
+- **On a scan, Claude's first-system clefs go to every system** (`vision.system_clefs`):
+  staves are matched by their place among those Audiveris shows in each system, and a part
+  that is the same staff everywhere is read in that clef throughout.
+- **Boxed letters are rehearsal marks, the segno and coda signs marks of their own**; the
+  prompt now names them (the second run did not report the segno; not run again).
+- **An unnamed lowest voice is the bass**, whatever its range.
+- **Staves:** where two voices put on one staff sing other words at the same time, the
+  lower's own go on lines below (the bass's "sha-ru" in bars 11–12).
+
+### האדון הרופא, the user's reading of bars 1–11
+
+| Bars | Mistake | Cause |
+|---|---|---|
+| 2, 4 | the alto's G flat and the bass's C flat without their flat on the second eighth | the flat was printed only before the tie into the bar, by Audiveris and in Claude's measures; the rule asks for it again on the next note |
+| 4–5 | the alto's E flat and G natural as D natural and F | Claude, a step low; Audiveris had them, but its pitches were taken only for lone notes on a staff of one voice |
+| 7 | no segno | Claude did not report it, before the prompt named it |
+| 7–18 | flats printed on the tenor's and the bass's E, D, A and B flats | Audiveris missed the key signature of the tenor on system 2 and of the bass on systems 3 and 4; Claude's measures were given accidentals against that key |
+| 8 | the tenor's last E flat as D, without its tie | Audiveris read the head a step low (a tie under it), and its pitch was taken |
+| 11 | no diminuendo in the bass | Audiveris read it; `merge_parts` dropped it, as it did slurs |
+
+Changes:
+
+- **Accidentals are printed where notation's rules ask for them** (`staves.print_accidentals`,
+  for every score and after Staves): a note tied over the barline keeps its alteration
+  without one, but the notes after it in the measure do not.
+- **On a scan, Claude's key holds throughout** where the parts change key apart from each
+  other.
+- **Audiveris's pitches a step from Claude's** are now weighed for chords and on staves of
+  two voices, paired by onset: the reading that clashes less with the notes sounding then (a
+  semitone, or a seventh or ninth that is one) wins; where they clash as much, a lone note on
+  a staff of one voice takes Audiveris's pitch, as before. Bar 4: Claude's D clashed with
+  the sopranos' and tenors' E flat; bar 8: Audiveris's D flat with the altos' C.
+- **Hairpins are kept** where slurs are.
+
+Tried without new questions, with Claude's answers from before; then system 2 was asked
+again for the segno ($0.09), which also moved the mf of bar 10 onto bar 9's last rest, where
+the page prints it.
+
+### Still open
+
+- **Barlines Audiveris missed** are not mended; Claude could split a measure that adds up to
+  two.
+- **`01 - אתה הצבת`:** bar 9's fermata (above). Run again on 2026-11-11 ($0.36): bar 6 is
+  now right, but bars 10 and 12 have E flat for the first D of their sixteenths, where
+  Audiveris's reading of the system (in bass clef, with chords) could not correct Claude.
+  "Kanon" above the first staff is missing.
+- **Claude reads differently each run.** Thinking, or two readings compared, may steady it,
+  at two to three times the cost.
+- No sample scan has lyrics in Hebrew script, so Claude's reading of them is untested.
+- **האדון הרופא:** the diminuendo prints under the bass staff, not above it: music21 reads
+  Audiveris's `placement="above"` on a wedge as below.
+- **Memory:** the second reader loads the pages again for its crops; on the server, with a
+  key, that doubles the pages held for a moment.
+
+## Claude reads a phone photo itself (round 8, 2026-11-11)
+
+נערה במשקפים, page 1: a phone photo (JPEG, 1338 × 1916 pixels, a staff space of about 14
+pixels) of a handwritten arrangement, at a slight angle, its left edge with the part labels
+cut off. Six staves on the first system, then two (treble and bass), with words in Hebrew
+letters under both: the first sample with Hebrew lyrics.
+
+### Audiveris alone
+
+Audiveris found 11 of the 12 staves (not the bass staff of the last system) and the
+measures of the first two systems, but only 61 of some 250 noteheads; the score was nearly
+all rests, 14 measures for 21. Claude's reading of each system did not run: Audiveris's
+score had 3 systems for the 4 on the page.
+
+### Changes
+
+- **Claude reads the systems itself** (`fresh.py`) where Audiveris's reading is too poor to
+  correct: its systems are not those on the page, or it holds more rests than notes. Each
+  system is cut from the full width of the page down to the next, so that it holds a staff
+  Audiveris missed; Claude writes out its staves (label, clef, key, time) and its measures,
+  numbered on from the system before, in the format of the draft reading. The score is
+  built as Audiveris exports one, a part for each staff of each system, shown only in its
+  own, and `merge_parts` gives the staves to voices.
+- **Hebrew syllables** are copied in Hebrew letters, without vowel points, with "-" at the
+  end where the word goes on, whichever side the hand drew it.
+
+### Result ($0.35, plus $0.05 for the first-page check)
+
+All 12 staves, with their clefs (the tenor's treble 8 included), and 21 measures, the
+systems starting at measures 1, 5, 10 and 16 as numbered on the page; 104 syllables.
+
+| Where | Mistake | Cause |
+|---|---|---|
+| from 5 | the lower staff given to the tenor, whose first system then went into bass clef | the labels are cut off; without them `merge_parts` matched the staves by range |
+| title | "נערה ברושקניירים" | Claude's reading of the handwriting (another run: "נערה בחשקנורים") |
+| 5–9 | some notes a step or two off; "אי" for "א-", "סח" for "עם" | Claude, on a staff space of 14 pixels |
+| all | no hairpins | not asked for |
+
+Not yet compared with the page bar by bar.
+
+### A check before paying for Claude's reading
+
+The web app now stops a scan or photo that looks too poor to read well before Claude reads
+its systems, says why, and offers to upload a better image or to read it anyway; the
+command line does so with `--check`. A run stopped keeps Claude's first-page reading, so
+that reading it anyway does not pay for it twice. It stops where:
+
+- an uploaded image has fewer than 7 pixels between staff lines, before Audiveris runs
+  (the scans read well had 8 and more);
+- Audiveris's reading is too poor to correct (`poor`), the case that sends the systems to
+  Claude to read itself; or
+- Claude, in its first-page check, finds the page "poor" ("clear", "partly" or "poor",
+  with what in the image makes it hard).
+
+Pixels alone do not tell the photo from the scans that were read well:
+
+| Sample | Kind | Interline at its own size | Gray share of the ink | Read |
+|---|---|---|---|---|
+| אתה הצבת | scan, 151 dpi | 12.3 px | 0.42 | well |
+| Siyahamba | scan, 118 dpi | 8.3 px | 0.59 | well |
+| האדון הרופא | scan, 300 dpi | 17.3 px | 0.20 | well |
+| נערה במשקפים | phone photo | 14.4 px | 0.60 | Audiveris little of it |
+
+On נערה במשקפים the check stopped at $0.04: Audiveris read little, and Claude found the
+page "partly" legible (part names cut off at the left edge, a slight angle); it put
+reading it anyway at $0.32 (8 cents a system; $0.35 when it ran).
+
+Evening out the light (dividing by the paper's brightness) left the notes as they were
+and made Audiveris fail on the page, so there is no such step; pages are only scaled to an
+interline of 24 pixels, as before.
+
+### A sharper photo, and the user's corrections
+
+A second photo, 3000 × 4000 pixels, with 29 pixels between staff lines: the check stopped it
+again (Audiveris lost a system of the handwriting), Claude reading the page "partly".
+
+| Report | Cause | Change |
+|---|---|---|
+| parts are S1 S2 A1 A2 T B; from bar 5 the lower staff went to the tenor | the edge cut the labels ("p1", "o2", "nor", "ss"); read one system at a time, Claude named them "" or now Alto 2, now Soprano 2 | Claude names the staves of all systems at once, from their left ends side by side (3 cents) |
+| the tenor's clef is treble-8 | the bass staff, given to the tenor, gave it its clef | as above |
+| no crescendo in bar 1, no diminuendo in bar 4 | Claude was not asked for hairpins; a start in the middle of a note, which music21 hangs on the next note, reversed one | hairpins are asked for, and start on the note sounding, or on the next measure's first where they start on a measure's last note and reach the barline |
+| "דו" for "או" in bars 1–4; credits misread | the hand writes Hebrew in cursive | the prompts say so; the first-page check sees the top of the page enlarged, in two halves |
+| many notes wrong from bar 5 | Claude's reading of the handwriting | none found (below) |
+
+On 40 notes of bars 5–8 and 10–12 checked against the photo line by line, five readings of
+systems 2 and 3 got 24 to 34 right, mostly a step or a third off, in other places each time.
+Higher effort read worse (24) at more cost; the system cut in two enlarged halves (32) got
+bars 5–8 right but not 10–11. The title now reads right; the composer's name, in small
+cursive, is still missed or misread.
+
+
+## Camera, access code, steps (2026-11-12 to 2026-11-14)
+
+- **Photographing pages:** on a phone or tablet the upload page offers to photograph a
+  page with the back camera, one photo for each page, listed in order with a preview and a
+  way to remove it, together with any files chosen. A phone often stores a portrait photo
+  on its side with a tag saying how to turn it, which the pages were read without; they
+  are now turned upright first (`pages._load_image`).
+- **Access code:** on Railway, without a key, every photo of handwriting was stopped as
+  too poor, however sharp: Audiveris alone cannot read it. Where `READABLEMUSIC_CODE` is
+  set, the key reads only the jobs of those who type the code on the upload page; a wrong
+  code counts as a conversion. The stop message says that Claude reads only with the code.
+  See [deployment.md](deployment.md).
+- **Steps:** the job page lists the steps done and the one running, with why it runs now
+  (Claude reading system 2 of 4 because recognition read little of the image), instead of
+  a seconds counter (`progress.Step`). A failed job offers to try again or to upload other
+  pages, and says whether Audiveris, memory or another error failed it; a job that is gone
+  is a page, not JSON. On a narrow screen the editor's tools fold into a menu beside Save.
+
+## Order in the project (2026-11-15)
+
+No change to what the pipeline produces; the docs and the code were put in order.
+
+- **Docs:** the phase and round write-ups were joined into this file. `PLAN.md`, which
+  still listed the first plan's hypotheses, became [design.md](design.md), and every
+  round's "Still open" list, checked against the code and the later rounds, became
+  [open-issues.md](open-issues.md).
+- **Modules joined:** `textlayer.py` and `symbols.py` (both correct Audiveris's project
+  from a notation program's PDF, and always run together) into `pdf.py`; `scale.py` and
+  `cleanup.py` into `pages.py`; `lyrics.py` into `tidy.py`. Their tests were joined the
+  same way.
+- **Code written once:** reading and writing Audiveris's files (its project's sheets, the
+  `.mxl` it exports) had been written out in 8 modules and is now in `audiveris.py`; the
+  MusicXML helpers that `reread.py`, `reader.py` and `staves.py` lent each other as
+  private names are in `musicxml.py`; the model, images, answers and cost of the three
+  steps that ask Claude are in `claude.py`. Two small changes came with it: a system's
+  image over 3.5 MB is now sent as JPEG, as the first page's already was, and where Claude
+  does not finish naming the staves, the log says why and the cost is counted.
+- **Removed:** the `pymupdf` dev dependency, which nothing used, and the old runs and
+  prototype scripts in `work/` (not in git).
+- **Checked** by `uv run pytest` (122 tests) and by `eval/replay.py`, which ran the
+  pipeline on the saved Audiveris results of all 19 samples before and after: every
+  MusicXML file, PDF, Audiveris project and log came out the same.
