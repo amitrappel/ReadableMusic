@@ -82,8 +82,10 @@ def replay(saved: Path, raw: Path, dest: Path) -> None:
             shutil.copy(xml.with_suffix(".pdf"), dest / xml.with_suffix(".pdf").name)
         for omr in (RUN / "work").glob("*.omr"):
             (dest / "omr-entries.txt").write_text(hashes(omr), encoding="utf-8")
-        for mxl in (RUN / "work").glob("*.mxl"):
-            (dest / "work-mxl.xml").write_text(audiveris.read_mxl(mxl)[1], encoding="utf-8")
+        for mxl in (RUN / "work").glob("*.mxl"):  # read here, as the code compared may have no reader
+            with zipfile.ZipFile(mxl) as z:
+                name = next(n for n in z.namelist() if n.endswith(".xml") and not n.startswith("META-INF"))
+                (dest / "work-mxl.xml").write_bytes(z.read(name))
     except Exception:
         lines.append("FAILED\n" + re.sub(r'File "[^"]*[\\/](readablemusic[\\/][^"]*)"', r'File "\1"',
                                          traceback.format_exc()))
