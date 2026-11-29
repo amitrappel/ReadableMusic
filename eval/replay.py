@@ -60,6 +60,13 @@ def normalise(xml: str) -> str:
     return re.sub(r'\b(id|part)="(P[0-9a-fA-F]+)"', lambda m: f'{m.group(1)}="{ids.get(m.group(2), m.group(2))}"', xml)
 
 
+def even_ids(log: str) -> str:
+    """The log with the random part ids that music21 writes (P and 32 hex digits) numbered
+    in their order, so that two logs of one score compare."""
+    ids: dict[str, str] = {}
+    return re.sub(r"\bP[0-9a-f]{32}\b", lambda m: ids.setdefault(m.group(0), f"P_{len(ids) + 1}"), log)
+
+
 def hashes(omr: Path) -> str:
     with zipfile.ZipFile(omr) as z:
         return "".join(f"{name} {hashlib.sha1(z.read(name)).hexdigest()}\n" for name in sorted(z.namelist()))
@@ -109,7 +116,7 @@ def replay(saved: Path, raw: Path, dest: Path) -> None:
     except Exception:
         lines.append("FAILED\n" + re.sub(r'File "[^"]*[\\/](readablemusic[\\/][^"]*)"', r'File "\1"',
                                          traceback.format_exc()))
-    (dest / "log.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (dest / "log.txt").write_text(even_ids("\n".join(lines)) + "\n", encoding="utf-8")
 
 
 def main() -> None:

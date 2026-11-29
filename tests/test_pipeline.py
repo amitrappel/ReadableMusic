@@ -3,6 +3,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from readablemusic import claude, pipeline
+from readablemusic.audiveris import write_mxl
 from readablemusic.pipeline import PoorImage, _keep, _kept, _problems, transcribe
 from readablemusic.vision import Reading
 
@@ -29,9 +30,10 @@ def test_audiveris_reading_is_kept_as_it_was_before_claude_changes_it(tmp_path, 
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     staves(tmp_path / "page.png", 24)
 
-    def audiveris(image, out_dir):
+    def audiveris(image, out_dir):  # its export holds the score as an .xml file, as Audiveris's does
         mxl = out_dir / f"{image.stem}.mxl"
-        m21.stream.Score([m21.stream.Part([m21.stream.Measure([m21.note.Note("C4", quarterLength=4)])])]).write("mxl", mxl)
+        score = m21.stream.Score([m21.stream.Part([m21.stream.Measure([m21.note.Note("C4", quarterLength=4)])])])
+        write_mxl(mxl, f"{image.stem}.xml", score.write("musicxml", out_dir / "score.musicxml").read_text(encoding="utf-8"))
         return [mxl]
 
     seen = {}

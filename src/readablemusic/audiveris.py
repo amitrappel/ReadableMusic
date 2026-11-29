@@ -1,17 +1,20 @@
 """Run Audiveris in batch mode, and read and write the files it makes: its project (.omr, a zip
 of XML with a sheet for each page) and the compressed MusicXML (.mxl) it exports."""
 
+import copy
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
+from fractions import Fraction
 from pathlib import Path
 
 from PIL import Image
 
-from .musicxml import attributes, clef_element, parse, place, several_staves, unparse
+from .musicxml import TIME, attributes, clef_element, onsets, parse, place, running, several_staves, unparse
 
 REPO_TOOLS = Path(__file__).resolve().parents[2] / "tools"
 SECONDS_PER_PAGE = 180  # normally 25-50 s; Audiveris can hang on odd pages
@@ -193,3 +196,70 @@ def header_clefs(mxl: Path, omr: Path) -> int:
     if written:
         write_mxl(mxl, name, unparse(head, root))
     return written
+
+
+def complete_parts(mxl: Path) -> dict[str, list[str]]:
+    """Write a whole rest in place of each measure Audiveris left out of a part, as every
+    later step takes a measure by its place in the part: exporting a part's measure can fail
+    on its own (All My Loving: "Error visiting Measure{#5P2}", 13 measures for 15). It takes
+    the number, length, system and page breaks, key and time of the measure in the part with
+    the most. A part whose numbers are not in that order, or that lacks its first measure,
+    is left as it is. Return part id -> the measure numbers written."""
+    name, text = read_mxl(mxl)
+    head, root = parse(text)
+    parts = root.findall("part")
+    if not parts:
+        return {}
+    full = max(parts, key=lambda p: len(p.findall("measure")))
+    reference = full.findall("measure")
+    numbers = [m.get("number") for m in reference]
+    if len(set(numbers)) != len(numbers):
+        return {}
+    lengths = [_length(m, d) or _bar(reference[:k + 1]) for k, (m, d) in
+               enumerate(zip(reference, running(full, "divisions", 1)))]
+    out = {}
+    for part in parts:
+        measures = part.findall("measure")
+        have = [m.get("number") for m in measures]
+        later = iter(numbers)  # each number of the part found after the one before it
+        if len(measures) == len(reference) or not have or have[0] != numbers[0] or not all(n in later for n in have):
+            continue
+        divisions = dict(zip(have, running(part, "divisions", 1)))
+        now, written = divisions[have[0]], []
+        for k, number in enumerate(numbers):
+            if number in divisions:
+                now = divisions[number]
+                continue
+            at = next((list(part).index(m) for m in measures if numbers.index(m.get("number")) > k), len(part))
+            part.insert(at, _rest_measure(reference[k], lengths[k], now))
+            written.append(number)
+        out[part.get("id")] = written
+    if out:
+        write_mxl(mxl, name, unparse(head, root))
+    return out
+
+
+def _length(measure: ET.Element, divisions: int) -> Fraction:
+    """Quarters from the start of the measure to the end of its last note."""
+    return Fraction(max((t + int(el.findtext("duration") or 0) for t, el in onsets(measure) if el.tag == "note"),
+                        default=0), divisions)
+
+
+def _bar(measures: list[ET.Element]) -> Fraction:
+    """Quarters in a bar of the time signature in force in the last of measures (4/4 without one)."""
+    time = next((m.find("attributes/time") for m in reversed(measures) if m.find("attributes/time") is not None), None)
+    found = TIME.fullmatch(f"{time.findtext('beats')}/{time.findtext('beat-type')}") if time is not None else None
+    return Fraction(4 * int(found.group(1)), int(found.group(2))) if found else Fraction(4)
+
+
+def _rest_measure(like: ET.Element, quarters: Fraction, divisions: int) -> ET.Element:
+    """A measure of a whole rest in place of like, with its breaks and its changes of key and time."""
+    measure = ET.Element("measure", dict(like.attrib))
+    measure.extend(copy.deepcopy(p) for p in like.findall("print"))
+    for el in like.findall("attributes/key") + like.findall("attributes/time"):
+        place(attributes(measure), copy.deepcopy(el))
+    rest = ET.SubElement(measure, "note")
+    ET.SubElement(rest, "rest", measure="yes")
+    ET.SubElement(rest, "duration").text = str(round(quarters * divisions))
+    ET.SubElement(rest, "voice").text = "1"
+    return measure

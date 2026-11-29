@@ -203,6 +203,9 @@ def _transcribe(inputs: list[Path], out_dir: Path, log, check: bool) -> list[Pat
                 log(f"Keeping Audiveris's first reading; re-export failed: {e}")
     # The steps below change Audiveris's reading in place; eval/replay.py starts again from this copy.
     shutil.copy(mxls[0], mxls[0].with_name(f"{mxls[0].stem} - audiveris.mxl"))
+    for mxl in mxls:
+        for part, numbers in audiveris.complete_parts(mxl).items():
+            log(f"Audiveris left out measure(s) {', '.join(numbers)} of part {part}: written as rests")
     # Claude checks the first system's clefs, key and time, and reads credits better than OCR.
     reading = _kept(work, inputs) or (ask(first_page, work / f"{inputs[0].stem}.omr", log) if first_page else None)
     if reading and reading.legibility != "clear":
