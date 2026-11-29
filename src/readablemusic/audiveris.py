@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from fractions import Fraction
 from pathlib import Path
+from typing import NamedTuple
 
 from PIL import Image
 
@@ -30,10 +31,60 @@ INTERLINE = re.compile(r'<interline [^>]*?main="(\d+)"')  # and its staff spacin
 CONTAINER = ('<?xml version="1.0" encoding="UTF-8"?><container>'
              '<rootfiles><rootfile full-path="{}"/></rootfiles></container>')
 SHAPE_OCTAVES = {"8VA": 1, "8VB": -1, "15MA": 2, "15MB": -2}
+# The systems of a sheet, their measures and staves, and each staff's lines, header and part:
+SYSTEM = re.compile(r"<system .*?</system>", re.S)
+STACK = re.compile(r'<stack id="\d+" left="(\d+)" right="(\d+)"')
+STAFF = re.compile(r'<staff id="(\d+)" left="(\d+)" right="(\d+)"')
+LINES = re.compile(r"<lines>(.*?)</lines>", re.S)
+LINE = re.compile(r"<line\b.*?</line>", re.S)
+POINT = re.compile(r'<point x="(-?[\d.]+)" y="(-?[\d.]+)"')
+HEADER = re.compile(r'<header start="(\d+)" stop="(\d+)"')
+PART = re.compile(r'<part id="(\d+)"')
 
 
 class AudiverisError(RuntimeError):
     pass
+
+
+class Staff(NamedTuple):
+    """A staff of a system of a sheet, in the sheet's pixels."""
+    id: str
+    part: str  # the id of the part of its system that it is in ("0" in none)
+    left: int
+    right: int
+    lines: list[list[tuple[float, float]]]  # the points of each of its lines, top to bottom
+    header: tuple[int, int] | None  # (start, stop) of its clef, key and time
+    xml: str  # from the staff to the next staff of its system, or to the end of the system
+
+    @property
+    def ys(self) -> list[float]:
+        return [y for line in self.lines for _, y in line]
+
+
+class System(NamedTuple):
+    """A system of a sheet: its XML, its staves top to bottom, and (left, right) of its measures."""
+    xml: str
+    staves: list[Staff]
+    stacks: list[tuple[int, int]]
+
+
+def sheet_systems(xml: str) -> list[System]:
+    """The systems of a sheet of a project, in order: where Audiveris found the music on the page."""
+    out = []
+    for system in SYSTEM.findall(xml):
+        parts = [(m.start(), m.group(1)) for m in PART.finditer(system)]
+        starts = [m.start() for m in STAFF.finditer(system)]
+        staves = []
+        for at, end in zip(starts, starts[1:] + [len(system)]):
+            chunk = system[at:end]
+            staff_id, left, right = STAFF.match(chunk).groups()
+            block, header = LINES.search(chunk), HEADER.search(chunk)
+            lines = [[(float(x), float(y)) for x, y in POINT.findall(line)] for line in LINE.findall(block.group(1))] \
+                if block else []
+            staves.append(Staff(staff_id, max((p for p in parts if p[0] < at), default=(0, "0"))[1], int(left),
+                                int(right), lines, (int(header[1]), int(header[2])) if header else None, chunk))
+        out.append(System(system, staves, [(int(a), int(b)) for a, b in STACK.findall(system)]))
+    return out
 
 
 def find_executable() -> Path:
@@ -150,10 +201,10 @@ def _system_clefs(omr: Path) -> list[list[tuple[str, int, int] | None]]:
     out = []
     for xml in sheets(omr):
         inters = {m.group(2): m.group(1) for m in re.finditer(r'<clef ([^>]*)id="(\d+)"', xml)}
-        for system in re.findall(r"<system .*?</system>", xml, re.S):
+        for system in sheet_systems(xml):
             clefs = []
-            for staff in re.split(r"(?=<staff id=)", system)[1:]:
-                found = re.search(r"<header[^>/]*>\s*<clef>(\d+)</clef>", staff)
+            for staff in system.staves:
+                found = re.search(r"<header[^>/]*>\s*<clef>(\d+)</clef>", staff.xml)
                 if not found:
                     clefs.append(("G", 2, 0))  # how Audiveris reads a staff without a clef
                     continue

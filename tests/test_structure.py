@@ -41,7 +41,7 @@ def test_audiveris_counts_staves_measures_and_barlines_inside_measures():
 
 def test_barlines_drawn_only_between_the_staves_are_found_and_drawn_through_them():
     dark = np.asarray(_page()) < 128
-    system = structure.SYSTEM.findall(_sheet())[0]
+    system = audiveris.sheet_systems(_sheet())[0]
     assert [round(x) for x, _ in structure.gap_barlines(dark, system, 10.0)] == [150, 400]
     drawn, count = structure.draw_barlines(_page(), _sheet(), 10.0, {0})
     a = np.asarray(drawn)

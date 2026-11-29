@@ -13,7 +13,6 @@ score. Any failure leaves the recognised score as it is.
 """
 
 import os
-import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +20,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import claude
-from .audiveris import INTERLINE, PICTURE, read_mxl, sheet, write_mxl
+from .audiveris import INTERLINE, PICTURE, read_mxl, sheet, sheet_systems, write_mxl
 from .musicxml import CLEFS, TIME, parse, several_staves, shown, systems_of
 from .pagetext import Item
 from .progress import Step
@@ -99,18 +98,17 @@ class Reading:
 def system_start(xml: str) -> tuple[int, tuple[int, int, int, int]] | None:
     """(picture width, box from the page's left edge to just after the clefs, keys and times
     of the first system) in the pixels of an Audiveris sheet, or None without a system."""
-    picture, interline = PICTURE.search(xml), INTERLINE.search(xml)
-    if not picture or not interline or "<system " not in xml:
+    picture, interline, systems = PICTURE.search(xml), INTERLINE.search(xml), sheet_systems(xml)
+    if not picture or not interline or not systems:
         return None
     width, height, d = int(picture.group(1)), int(picture.group(2)), int(interline.group(1))
-    system = xml[xml.index("<system "):xml.index("</system>")]
-    lines = "".join(re.findall(r"<lines>.*?</lines>", system, re.S))
-    ys = [float(y) for y in re.findall(r'y="(\d+(?:\.\d+)?)"', lines)]
-    lefts = [int(x) for x in re.findall(r'<staff id="\d+" left="(\d+)"', system)]
+    staves = systems[0].staves
+    ys = [y for staff in staves for y in staff.ys]
+    lefts = [staff.left for staff in staves]
     if not ys or not lefts:
         return None
     # Where recognition missed the key or time, its header ends too soon.
-    stops = [int(x) for x in re.findall(r'<header start="\d+" stop="(\d+)"', system)]
+    stops = [staff.header[1] for staff in staves if staff.header]
     right = max(stops + [min(lefts) + HEADER_ROOM * d]) + 2 * d
     return width, (0, max(0, int(min(ys) - MARGIN * d)), min(width, right), min(height, int(max(ys) + MARGIN * d)))
 

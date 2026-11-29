@@ -41,7 +41,7 @@ from typing import NamedTuple
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from .audiveris import INTERLINE, PICTURE, read_project, sheet_number, write_project
+from .audiveris import INTERLINE, PICTURE, read_project, sheet_number, sheet_systems, write_project
 
 TEXT_ITEM = re.compile(
     r'(<(?:lyric-item|word) [^>]*?value=")([^"]*)("[^>]*>\s*<bounds x="(\d+)" y="(\d+)" w="(\d+)" h="(\d+)"/>)'
@@ -345,14 +345,8 @@ def _box(chars: list[Char], k: float) -> tuple[int, int, int, int]:
 
 def _staff_spans(xml: str) -> list[tuple[str, int, float, float, int, int]]:
     """(staff id, system on the sheet, top, bottom, left, right) of each staff, in page order."""
-    systems = [m.start() for m in re.finditer(r"<system ", xml)]
-    out = []
-    for m in re.finditer(r'<staff id="(\d+)" left="(\d+)" right="(\d+)">\s*<lines>(.*?)</lines>', xml, re.S):
-        ys = [float(y) for y in re.findall(r'<point x="[^"]*" y="([^"]*)"', m.group(4))]
-        if ys:
-            out.append((m.group(1), sum(at < m.start() for at in systems) - 1, min(ys), max(ys),
-                        int(m.group(2)), int(m.group(3))))
-    return out
+    return [(staff.id, k, min(staff.ys), max(staff.ys), staff.left, staff.right)
+            for k, system in enumerate(sheet_systems(xml)) for staff in system.staves if staff.ys]
 
 
 def _staff_above(staves: list[tuple[str, int, float, float, int, int]], interline: float, x: float,
@@ -518,14 +512,8 @@ def _inters(xml: str, tag: str) -> list[Inter]:
 
 def _staves(xml: str) -> dict[str, tuple[int, str, int, int]]:
     """Staff id -> (system on the sheet, part in the system, left, right)."""
-    systems = [m.start() for m in re.finditer(r"<system ", xml)]
-    parts = [(m.start(), m.group(1)) for m in re.finditer(r'<part id="(\d+)"', xml)]
-    out = {}
-    for m in re.finditer(r'<staff id="(\d+)" left="(\d+)" right="(\d+)"', xml):
-        system = sum(at < m.start() for at in systems) - 1
-        part = max((p for p in parts if p[0] < m.start()), default=(0, "0"))[1]
-        out[m.group(1)] = (system, part, int(m.group(2)), int(m.group(3)))
-    return out
+    return {staff.id: (k, staff.part, staff.left, staff.right)
+            for k, system in enumerate(sheet_systems(xml)) for staff in system.staves}
 
 
 class _Sheet:

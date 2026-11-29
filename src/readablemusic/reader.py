@@ -48,7 +48,7 @@ import music21 as m21
 from PIL import Image
 
 from . import claude
-from .audiveris import INTERLINE, PICTURE, read_mxl, sheets, write_mxl
+from .audiveris import INTERLINE, PICTURE, read_mxl, sheet_systems, sheets, write_mxl
 from .chords import Chord
 from .musicxml import (
     SEMITONES,
@@ -297,20 +297,15 @@ def page_systems(omr: Path, verses: bool = False) -> list[tuple[int, int, tuple[
         width, height = map(int, PICTURE.search(xml).groups())
         d = int(INTERLINE.search(xml).group(1))
         above = 0  # where the room above the next system starts
-        for system in re.findall(r"<system .*?</system>", xml, re.S):
-            lines = "".join(re.findall(r"<lines>.*?</lines>", system, re.S))
-            ys = [float(y) for y in re.findall(r'y="(\d+(?:\.\d+)?)"', lines)]
-            ends = [(int(a), int(b)) for a, b in re.findall(r'<staff id="\d+" left="(\d+)" right="(\d+)"', system)]
-            slopes = []
-            for line in re.findall(r"<line\b.*?</line>", lines, re.S):
-                (x1, y1), *_, (x2, y2) = [tuple(map(float, p)) for p in
-                                          re.findall(r'<point x="([\d.]+)" y="([\d.]+)"', line)]
-                slopes.append((y2 - y1) / (x2 - x1) if x2 > x1 else 0.0)
+        for system in sheet_systems(xml):
+            lines = [line for staff in system.staves for line in staff.lines]
+            ys = [y for staff in system.staves for y in staff.ys]
+            slopes = [(y2 - y1) / (x2 - x1) if x2 > x1 else 0.0 for (x1, y1), *_, (x2, y2) in lines]
             top = max(0, int(min(ys) - ABOVE * d))
             if verses:
                 top, above = min(top, above), int(max(ys) + UNDER_PREVIOUS * d)
-            out.append((n, width, (max(0, min(a for a, _ in ends) - LEFT * d), top,
-                                   min(width, max(b for _, b in ends) + RIGHT * d),
+            out.append((n, width, (max(0, min(s.left for s in system.staves) - LEFT * d), top,
+                                   min(width, max(s.right for s in system.staves) + RIGHT * d),
                                    min(height, int(max(ys) + BELOW * d))),
                         sum(slopes) / len(slopes) if slopes else 0.0))
     return out

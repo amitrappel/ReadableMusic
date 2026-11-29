@@ -20,7 +20,6 @@ ANTHROPIC_API_KEY; any failure leaves Audiveris's first reading.
 
 import math
 import os
-import re
 import shutil
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -29,15 +28,11 @@ import numpy as np
 from PIL import Image
 
 from . import audiveris, claude
+from .audiveris import System, sheet_systems
 from .pages import INK, firm_lines, save_tiff
 from .progress import Step
 
 WORKERS = 4  # pages counted at once
-SYSTEM = re.compile(r"<system .*?</system>", re.S)
-STAFF = re.compile(r'<staff id="\d+" left="(\d+)" right="(\d+)"')
-LINE = re.compile(r"<line\b.*?</line>", re.S)
-POINT = re.compile(r'<point x="([\d.]+)" y="([\d.]+)"')
-STACK = re.compile(r'<stack id="\d+" left="(\d+)" right="(\d+)"')
 GAP_COVER = 0.95  # share of the gap between two staves that a barline drawn there covers
 EDGE = 0.1  # interlines left out at either end of a gap, for the staff lines' thickness
 BAR_WIDTH = 0.4  # interlines: the widest line taken for a barline
@@ -101,30 +96,22 @@ def _count(client, block: dict) -> tuple[Count | None, float, str]:
 def found(xml: str) -> list[tuple[int, int, int]]:
     """(staves, measures, barlines inside a measure) of each system in a sheet's XML."""
     out = []
-    for system in SYSTEM.findall(xml):
-        first = system[system.find("<part "):system.find("</part>")]
-        out.append((len(STAFF.findall(system)), len(STACK.findall(system)), first.count("<mid-barline")))
+    for system in sheet_systems(xml):
+        first = system.xml[system.xml.find("<part "):system.xml.find("</part>")]
+        out.append((len(system.staves), len(system.stacks), first.count("<mid-barline")))
     return out
 
 
-def _staves(system: str) -> list[tuple[int, int, list, list]]:
+def _staves(system: System) -> list[tuple[int, int, list, list]]:
     """(left, right, top line points, bottom line points) of each staff of a system."""
-    out = []
-    for staff in re.split(r"(?=<staff id=)", system)[1:]:
-        lines = LINE.findall(staff[:staff.find("</lines>")])
-        if len(lines) < 2:
-            continue
-        top, bottom = ([tuple(map(float, p)) for p in POINT.findall(line)] for line in (lines[0], lines[-1]))
-        left, right = map(int, STAFF.match(staff).groups())
-        out.append((left, right, top, bottom))
-    return out
+    return [(staff.left, staff.right, staff.lines[0], staff.lines[-1]) for staff in system.staves if len(staff.lines) >= 2]
 
 
 def _y(points: list, xs: np.ndarray) -> np.ndarray:
     return np.interp(xs, [p[0] for p in points], [p[1] for p in points])
 
 
-def gap_barlines(dark: np.ndarray, system: str, interline: float) -> list[tuple[float, int]]:
+def gap_barlines(dark: np.ndarray, system: System, interline: float) -> list[tuple[float, int]]:
     """(x, width) of each line drawn down the gaps between the staves of a system, from one
     staff's bottom line to the next one's top line, in at least half of the gaps, that
     Audiveris did not take for a barline. Lyrics, hyphens and stems fill a gap only in part."""
@@ -151,7 +138,7 @@ def gap_barlines(dark: np.ndarray, system: str, interline: float) -> list[tuple[
         for a, b in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)):
             if b - a <= BAR_WIDTH * interline + 2:
                 lines.append((left + (a + b - 1) / 2, int(b - a)))
-    known = [float(x) for pair in STACK.findall(system) for x in pair]
+    known = [float(x) for pair in system.stacks for x in pair]
     out, near = [], NEAR * interline
     for x, width in sorted(lines):
         if out and x - out[-1][0][-1] <= near:
@@ -170,7 +157,7 @@ def draw_barlines(img: Image.Image, xml: str, interline: float, systems: set[int
     a = np.asarray(img.convert("L")).copy()
     dark = a <= 255 - INK
     drawn = 0
-    for k, system in enumerate(SYSTEM.findall(xml)):
+    for k, system in enumerate(sheet_systems(xml)):
         if k not in systems:
             continue
         for x, width in gap_barlines(dark, system, interline):

@@ -13,7 +13,7 @@ from typing import NamedTuple
 import music21 as m21
 import pypdfium2 as pdfium
 
-from .audiveris import INTERLINE, PICTURE, sheets
+from .audiveris import INTERLINE, PICTURE, sheet_systems, sheets
 from .pagetext import SPACE, runs
 from .pdf import text_chars
 
@@ -70,12 +70,12 @@ def _systems(omr: Path) -> list[tuple[int, list[tuple[float, float, list]]]]:
         d = float(INTERLINE.search(xml).group(1))
         width = int(PICTURE.search(xml).group(1))
         sheet = []
-        for system in re.findall(r"<system .*?</system>", xml, re.S):
-            lines = re.search(r"<lines>.*?</lines>", system, re.S)
-            top = min(float(y) for y in re.findall(r'y="(\d+(?:\.\d+)?)"', lines.group(0))) if lines else 0.0
+        for system in sheet_systems(xml):
+            first = next((staff for staff in system.staves if staff.lines), None)
+            top = min(first.ys) if first else 0.0
             stacks = []
             for left, right, body in re.findall(r'<stack id="\d+" left="(\d+)" right="(\d+)"[^>]*>(.*?)</stack>',
-                                                system, re.S):
+                                                system.xml, re.S):
                 slots = [(int(left) + int(x), 4 * Fraction(t))
                          for x, t in re.findall(r'x-offset="(\d+)" time-offset="(\d+(?:/\d+)?)"', body)]
                 stacks.append((int(left), int(right), slots))
