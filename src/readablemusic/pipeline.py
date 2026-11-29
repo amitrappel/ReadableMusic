@@ -2,14 +2,17 @@
 
 import json
 import shutil
-from dataclasses import asdict
+from collections.abc import Callable
+from concurrent.futures import Future
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import music21 as m21
 import pypdfium2 as pdfium
+from PIL import Image
 
 from . import audiveris, claude
-from .chords import add_chords, text_chords
+from .chords import Chord, add_chords, text_chords
 from .clefs import fix_clefs
 from .engrave import line_breaks
 from .fresh import poor, read_fresh
@@ -49,6 +52,42 @@ MIN_INTERLINE = 7  # pixels between staff lines in an uploaded image; the scans 
 KEPT = "first page.json"  # Claude's first-page reading, kept by a run the check stopped for the next
 
 
+@dataclass
+class Book:
+    """What a run knows of the pages of inputs, step by step."""
+
+    inputs: list[Path]
+    work: Path  # Audiveris's project, and what the run keeps for itself
+    log: Callable
+    pages: list[Image.Image]  # as loaded; then whitened, and only those Audiveris read
+    first_page: Image.Image | None  # as printed, for Claude; sheet 1 of Audiveris's project
+    support: list[int]  # the staff evidence of each page loaded
+    interline: float
+    kept: list[int]  # page of each of Audiveris's sheets
+    counting: list[Future] | None  # Claude's count of each page's systems, staves and measures
+    text_pdf: bool = False  # a PDF that holds its text as text
+    items: list[Item] = field(default_factory=list)  # the text on the pages
+    scanned: bool = True  # no credits in the PDF's text, so the text is read as on a scan
+    points: list[float] = field(default_factory=list)  # PDF points per pixel of each page
+    mxls: list[Path] = field(default_factory=list)  # Audiveris's reading, one file per score
+    reading: Reading | None = None  # Claude's, of the first page
+    too_poor: str = ""  # why Audiveris's reading of a scan cannot be Claude's draft
+    rewritten: set = field(default_factory=set)  # (part, measure) indices Claude wrote
+    chords: list[Chord] = field(default_factory=list)
+
+    @property
+    def omr(self) -> Path:
+        return self.work / f"{self.inputs[0].stem}.omr"
+
+    @property
+    def every_page(self) -> bool:
+        """Audiveris read every page: its sheet n is page n."""
+        return len(self.pages) == len(self.support)
+
+    def sheets(self) -> list[Image.Image]:
+        return _sheets(self.inputs, self.kept)
+
+
 class PoorImage(Exception):
     """The pages look too poor to read well. problems say why, for the person who uploaded
     them; cost is about what Claude's reading of them would cost, None where it does not run."""
@@ -58,12 +97,10 @@ class PoorImage(Exception):
         self.problems, self.cost = problems, cost
 
 
-def _read_text(source: Path, pages: list, interline: float) -> list[Item]:
-    pdf = pdfium.PdfDocument(source)
+def _read_text(source: Path, pages: list, interline: float, points: list[float]) -> list[Item]:
     bounds = []
-    for n, page in enumerate(pages):
+    for page, k in zip(pages, points):
         band = music_band(page, interline)
-        k = pdf[n].get_width() / page.width  # points per pixel
         bounds.append(Bounds(band.top * k, band.first * k, band.last * k, band.bottom * k) if band else None)
     return read_page_text(source, bounds)
 
@@ -123,147 +160,192 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
 
 
 def _transcribe(inputs: list[Path], out_dir: Path, log, check: bool) -> list[Path]:
-    if check and (found := uploaded_interline(inputs)) and found < MIN_INTERLINE:
+    """The steps of docs/design.md, "A conversion, step by step", by their numbers there."""
+    if check and (found := uploaded_interline(inputs)) and found < MIN_INTERLINE:  # 8
         raise PoorImage([f"The staff lines are only {found:.0f} pixels apart in the image, too few for the notes."],
                         None)
+    book = _load(inputs, out_dir / "work", log)  # 1, and 5 begun
+    _separate_text(book)  # 2
+    _recognise(book)  # 3 to 5
+    if book.text_pdf and book.every_page:
+        _correct_from_pdf(book)  # 6
+    _save_reading(book)
+    _check_first_page(book, check)  # 7 and 8
+    _read_systems(book)  # 9
+    return _assemble(book, out_dir)  # 10 and 11; the caller engraves the PDF, 12
+
+
+def _load(inputs: list[Path], work: Path, log) -> Book:
+    """Load the pages, and start Claude counting their systems, staves and measures, which
+    it does while Audiveris reads them."""
     pages = load_pages(inputs)
-    first_page = pages[0]  # as printed, for Claude; sheet 1 of Audiveris's project
     log(f"{len(pages)} page(s) loaded, first page {pages[0].width}x{pages[0].height}")
-    # Claude counts the systems, staves and measures of each page while Audiveris reads them.
     counting = start(pages)
-    work = out_dir / "work"
     work.mkdir(parents=True, exist_ok=True)
     support = [staff_evidence(page)[1] for page in pages]
     # All pages share one scale (see pages.py), so the best page's interline holds for all.
     interline = staff_evidence(pages[support.index(max(support))])[0]
-    # First separate the text from the music. PDFs from notation software carry it as text.
-    source = inputs[0]
-    text_pdf = len(inputs) == 1 and source.suffix.lower() == ".pdf" and has_text(source)
-    items = _read_text(source, pages, interline) if text_pdf else []
+    return Book(inputs, work, log, pages, pages[0], support, interline, list(range(len(pages))), counting)
+
+
+def _separate_text(book: Book) -> None:
+    """Find the text on the pages, to set it apart from the music. PDFs from notation
+    software carry it as text."""
+    source, pages, log = book.inputs[0], book.pages, book.log
+    book.text_pdf = len(book.inputs) == 1 and source.suffix.lower() == ".pdf" and has_text(source)
+    if book.text_pdf:
+        pdf = pdfium.PdfDocument(source)
+        book.points = [pdf[n].get_width() / page.width for n, page in enumerate(pages)]
+        book.items = _read_text(source, pages, book.interline, book.points)
     # A PDF can hold text that is no use here: music symbols, or none of the credits.
-    scanned = not any(i.kind in CREDITS for i in items)
-    points = [pdfium.PdfDocument(source)[n].get_width() / page.width for n, page in enumerate(pages)] \
-        if not scanned else [1.0] * len(pages)
-    if scanned:
+    book.scanned = not any(i.kind in CREDITS for i in book.items)
+    if book.scanned:
+        book.points = [1.0] * len(pages)
         # OCR just above a staff can read high notes as letters; whitening them would lose music.
         log(Step("Finding the words on the page", "Titles, credits and lyrics are set apart before the music is "
                  "recognised, so that they are not taken for notes."))
-        items = [i for i in read_scan_text(pages, [music_band(page, interline) for page in pages])
-                 if i.kind != "direction"]
-    elif (repaired := repair_hebrew_credits(items, pages, points)):
+        book.items = [i for i in read_scan_text(pages, [music_band(page, book.interline) for page in pages])
+                      if i.kind != "direction"]
+    elif (repaired := repair_hebrew_credits(book.items, pages, book.points)):
         log(f"Restored letters missing from the PDF's text in {repaired} credit(s)")
-    if items:
-        log("Text on the page: " + "; ".join(f"{i.kind}: {i.text}" for i in items if i.kind in CREDITS))
+    if book.items:
+        log("Text on the page: " + "; ".join(f"{i.kind}: {i.text}" for i in book.items if i.kind in CREDITS))
+
+
+def _recognise(book: Book) -> None:
+    """Whiten the text and all but the music on the pages, and have Audiveris recognise
+    them; then mend its reading where it lacks what Claude counted."""
+    log, support = book.log, book.support
 
     def boxes(n: int, music: bool) -> list[tuple]:
-        return [tuple(v / points[n] for v in i.box) for i in items if i.page == n and (i.kind == "music") == music]
+        return [tuple(v / book.points[n] for v in i.box) for i in book.items
+                if i.page == n and (i.kind == "music") == music]
 
-    pages = [whiten(blank_outside_music(page, interline, keep=boxes(n, True)), boxes(n, False))
-             for n, page in enumerate(pages)]
-    kept = list(range(len(pages)))  # page of each of Audiveris's sheets
-    log(Step(f"Recognising the music of {len(pages)} page{'s' if len(pages) > 1 else ''}",
+    book.pages = [whiten(blank_outside_music(page, book.interline, keep=boxes(n, True)), boxes(n, False))
+                  for n, page in enumerate(book.pages)]
+    log(Step(f"Recognising the music of {len(book.pages)} page{'s' if len(book.pages) > 1 else ''}",
              "Audiveris finds the staves, notes, rests and lyrics: the reading that the next steps check and "
              "correct. It takes about a minute a page."))
+    tif = book.work / f"{book.inputs[0].stem}.tif"
     try:
-        mxls = audiveris.transcribe(save_tiff(pages, work / f"{inputs[0].stem}.tif"), work)
+        book.mxls = audiveris.transcribe(save_tiff(book.pages, tif), book.work)
     except audiveris.AudiverisError:
         # Audiveris fails the whole book on a page without staves (e.g. lyrics only).
         # Noisy music pages can look just as empty, so drop such pages only on failure.
         kept = [k for k, s in enumerate(support) if s >= MIN_STAFF_SHARE * max(support)]
-        music = [pages[k] for k in kept]
-        if len(music) == len(pages):
+        music = [book.pages[k] for k in kept]
+        if len(music) == len(book.pages):
             raise
-        log(f"Audiveris failed; retrying without {len(pages) - len(music)} page(s) that look staff-less")
+        log(f"Audiveris failed; retrying without {len(book.pages) - len(music)} page(s) that look staff-less")
         log(Step("Recognising the music again", "Audiveris failed on the whole book, as it does where a page has no "
                  "staves, so the pages that look as if they hold none are left out."))
-        mxls = audiveris.transcribe(save_tiff(music, work / f"{inputs[0].stem}.tif"), work)
-        pages = music
+        book.mxls = audiveris.transcribe(save_tiff(music, tif), book.work)
+        book.pages, book.kept = music, kept
         if support[0] < MIN_STAFF_SHARE * max(support):
-            first_page = None  # Audiveris's first sheet is another page
+            book.first_page = None  # Audiveris's first sheet is another page
     # A staff or barline Audiveris missed is mended in its reading, where a change to the page helps.
-    mxls = settle(counting, mxls, work / f"{inputs[0].stem}.omr", pages, kept, interline, log)
-    # The real lyrics, words, accidentals, ties and slurs are in the PDF's text and drawing;
-    # sheet n must be page n.
-    if text_pdf and len(pages) == len(support):
-        omr = work / f"{source.stem}.omr"
-        fixed, added = fix_text(omr, source)
-        accidentals, ties, slurs, not_slurs = fix_symbols(omr, source)
-        if fixed or added or accidentals or ties or slurs or not_slurs:
-            log(Step("Taking the words and accidentals from the PDF", "This PDF holds its words and symbols as such, "
-                     "which are surer than recognition's reading of them."))
-            try:
-                mxls = audiveris.export(omr, work)
-                log(f"Corrected {fixed} lyric syllable(s) or word(s) from the PDF text")
-                if added:
-                    log(f"Added {added} lyric syllable(s) from the PDF text that recognition missed")
-                log(f"Corrected {accidentals} accidental(s) and added {ties} tie(s) from the PDF drawing")
-                if slurs or not_slurs:
-                    log(f"Added {slurs} slur(s) from the PDF drawing and removed {not_slurs} mark(s) read as slurs")
-            except audiveris.AudiverisError as e:
-                log(f"Keeping Audiveris's first reading; re-export failed: {e}")
-    # The steps below change Audiveris's reading in place; eval/replay.py starts again from this copy.
-    shutil.copy(mxls[0], mxls[0].with_name(f"{mxls[0].stem} - audiveris.mxl"))
-    for mxl in mxls:
+    book.mxls = settle(book.counting, book.mxls, book.omr, book.pages, book.kept, book.interline, log)
+
+
+def _correct_from_pdf(book: Book) -> None:
+    """Take the real lyrics, words, accidentals, ties and slurs from the PDF's text and
+    drawing; sheet n must be page n."""
+    log, omr, source = book.log, book.omr, book.inputs[0]
+    fixed, added = fix_text(omr, source)
+    accidentals, ties, slurs, not_slurs = fix_symbols(omr, source)
+    if not (fixed or added or accidentals or ties or slurs or not_slurs):
+        return
+    log(Step("Taking the words and accidentals from the PDF", "This PDF holds its words and symbols as such, "
+             "which are surer than recognition's reading of them."))
+    try:
+        book.mxls = audiveris.export(omr, book.work)
+        log(f"Corrected {fixed} lyric syllable(s) or word(s) from the PDF text")
+        if added:
+            log(f"Added {added} lyric syllable(s) from the PDF text that recognition missed")
+        log(f"Corrected {accidentals} accidental(s) and added {ties} tie(s) from the PDF drawing")
+        if slurs or not_slurs:
+            log(f"Added {slurs} slur(s) from the PDF drawing and removed {not_slurs} mark(s) read as slurs")
+    except audiveris.AudiverisError as e:
+        log(f"Keeping Audiveris's first reading; re-export failed: {e}")
+
+
+def _save_reading(book: Book) -> None:
+    """Keep a copy of Audiveris's reading, which the steps below change in place, for
+    eval/replay.py to start again from; then write as rests the measures it left out of a part."""
+    shutil.copy(book.mxls[0], book.mxls[0].with_name(f"{book.mxls[0].stem} - audiveris.mxl"))
+    for mxl in book.mxls:
         for part, numbers in audiveris.complete_parts(mxl).items():
-            log(f"Audiveris left out measure(s) {', '.join(numbers)} of part {part}: written as rests")
-    # Claude checks the first system's clefs, key and time, and reads credits better than OCR.
-    reading = _kept(work, inputs) or (ask(first_page, work / f"{inputs[0].stem}.omr", log) if first_page else None)
+            book.log(f"Audiveris left out measure(s) {', '.join(numbers)} of part {part}: written as rests")
+
+
+def _check_first_page(book: Book, check: bool) -> None:
+    """Claude checks the first system's clefs, key and time, and reads credits better than
+    OCR. A scan's reading is corrected now, before Claude reads its systems; with check,
+    PoorImage stops the run where the scan looks too poor to read well."""
+    log, work, inputs = book.log, book.work, book.inputs
+    book.reading = reading = _kept(work, inputs) or (ask(book.first_page, book.omr, log) if book.first_page else None)
     if reading and reading.legibility != "clear":
         log(f"Claude can read the page {reading.legibility}: {'; '.join(reading.problems) or 'no reason given'}")
-    # On a scan Claude reads each system again, with Audiveris's reading as its draft, and
-    # its chord symbols; a notation program prints them as text. Claude's pitches are as
-    # printed, so the notes are read under the right clef and key before, not after. Where
-    # Audiveris's reading is too poor to be a draft, Claude reads the systems itself. On a
-    # notation program's PDF it reads only the systems with measures that do not add up,
-    # for at most reader.CAP dollars, and those measures take its notes in Audiveris's octaves.
-    rewritten, chords = set(), []
-    if scanned:
-        if reading and (changed := correct(mxls[0], reading, scan=True)):
-            log(f"Read again as Claude saw the first system: {changed}")
-        omr = work / f"{inputs[0].stem}.omr"
-        why = poor(mxls[0], omr)
-        if check and (problems := _problems(reading, why)):
-            if reading:
-                _keep(work, inputs, reading)
-            raise PoorImage(problems, SYSTEM_COST * len(page_systems(omr)) if claude.available() else None)
-        if claude.available() and why:
-            log(f"Claude reads the systems itself, as Audiveris's reading is too poor to correct ({why})")
-            rewritten, chords = read_fresh(mxls[0], omr, lambda: _sheets(inputs, kept), log)
-        else:
-            rewritten, chords = read_again(mxls[0], omr, lambda: _sheets(inputs, kept), log,
-                                           verses=bool(reading and reading.verses))
-    else:
-        if len(pages) == len(support):
-            chords = text_chords(source, work / f"{source.stem}.omr", _measures(mxls[0]))
-        # On a notation program's PDF Claude reads only the measures whose notes do not add up.
-        rewritten, _ = read_again(mxls[0], work / f"{source.stem}.omr", lambda: _sheets(inputs, kept), log,
-                                  verses=bool(reading and reading.verses), printed=True)
-    whole = scanned and bool(rewritten)  # every system read by Claude, its slurs and pitches its own
-    if reading and (reading.credits or reading.notes or reading.verses) and scanned:
+    if not book.scanned:
+        return  # a notation program's PDF is corrected as written, in _assemble
+    if reading and (changed := correct(book.mxls[0], reading, scan=True)):
+        log(f"Read again as Claude saw the first system: {changed}")
+    book.too_poor = poor(book.mxls[0], book.omr)
+    if check and (problems := _problems(reading, book.too_poor)):
+        if reading:
+            _keep(work, inputs, reading)
+        raise PoorImage(problems, SYSTEM_COST * len(page_systems(book.omr)) if claude.available() else None)
+    if reading and (reading.credits or reading.notes or reading.verses):
         # OCR takes a footnote close to the music for lyrics, and keeps only the rest of it;
         # lines of verse above the first system it takes for footnotes.
         notes = ("note", "rights") if reading.notes or reading.verses else ()
         replaced = (CREDITS if reading.credits else ()) + notes
-        items = [i for i in items if i.kind not in replaced] + reading.items(0)
-    stacked = stacked_names(source) if text_pdf else {}
+        book.items = [i for i in book.items if i.kind not in replaced] + reading.items(0)
+
+
+def _read_systems(book: Book) -> None:
+    """On a scan Claude reads each system again, with Audiveris's reading as its draft, and
+    its chord symbols; a notation program prints them as text. Claude's pitches are as
+    printed, so the notes are read under the right clef and key before, not after. Where
+    Audiveris's reading is too poor to be a draft, Claude reads the systems itself. On a
+    notation program's PDF it reads only the systems with measures that do not add up,
+    for at most reader.CAP dollars, and those measures take its notes in Audiveris's octaves."""
+    log, mxl, omr, verses = book.log, book.mxls[0], book.omr, bool(book.reading and book.reading.verses)
+    if not book.scanned:
+        if book.every_page:
+            book.chords = text_chords(book.inputs[0], omr, _measures(mxl))
+        book.rewritten, _ = read_again(mxl, omr, book.sheets, log, verses=verses, printed=True)
+    elif claude.available() and book.too_poor:
+        log(f"Claude reads the systems itself, as Audiveris's reading is too poor to correct ({book.too_poor})")
+        book.rewritten, book.chords = read_fresh(mxl, omr, book.sheets, log)
+    else:
+        book.rewritten, book.chords = read_again(mxl, omr, book.sheets, log, verses=verses)
+
+
+def _assemble(book: Book, out_dir: Path) -> list[Path]:
+    """Join the staves of each system into one part for each voice, tidy the lyrics and the
+    words above the staves, and write one MusicXML file for each score."""
+    log, scanned, reading, items = book.log, book.scanned, book.reading, book.items
+    whole = scanned and bool(book.rewritten)  # every system read by Claude, its slurs and pitches its own
+    stacked = stacked_names(book.inputs[0]) if book.text_pdf else {}
     log(Step("Putting the score together", "The staves of each system are joined into one part for each voice, "
              "and the lyrics and the words above the staves are tidied."))
     results = []
-    for n, mxl in enumerate(mxls):
+    for n, mxl in enumerate(book.mxls):
         raw = m21.converter.parse(mxl)
         if n == 0:
-            beam(raw, rewritten)
+            beam(raw, book.rewritten)
         # Only the first score is known to start on the first page.
-        places = measure_places(raw, interline) if n == 0 and len(pages) == len(support) else []
+        places = measure_places(raw, book.interline) if n == 0 and book.every_page else []
         # Slurs and hairpins: Claude's on a scan it read whole, Audiveris's on a notation program's PDF.
         score = merge_parts(drop_stray_lines(raw), slurs=(n == 0 and whole) or not scanned)
         if (clefs := fix_clefs(score, move=not whole)):
             log(f"{'Gave' if whole else 'Reread'} {clefs} stretch(es) of music the clef of the rest of their part")
         footnotes = standardize_names(score, stacked)
         score = drop_repeated_text(tidy(clean_lyrics(score)), items)
-        if (directions := add_directions(score, items, places, points)):
+        if (directions := add_directions(score, items, places, book.points)):
             log(f"Printed {directions} direction(s) from above the staves")
-        if n == 0 and (added := add_chords(score, chords)):
+        if n == 0 and (added := add_chords(score, book.chords)):
             log(f"Printed {added} chord symbol(s)")
         number_pickup(score)  # after the directions, which are placed by Audiveris's numbers
         dest = out_dir / mxl.with_suffix(".musicxml").name

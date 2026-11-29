@@ -18,6 +18,14 @@ def staves(path, interline: int) -> None:
     img.save(path)
 
 
+def audiveris(image, out_dir):
+    """Audiveris reading one measure of C; its export holds the score as an .xml file, as Audiveris's does."""
+    mxl = out_dir / f"{image.stem}.mxl"
+    score = m21.stream.Score([m21.stream.Part([m21.stream.Measure([m21.note.Note("C4", quarterLength=4)])])])
+    write_mxl(mxl, f"{image.stem}.xml", score.write("musicxml", out_dir / "score.musicxml").read_text(encoding="utf-8"))
+    return [mxl]
+
+
 def test_an_image_with_too_few_pixels_is_stopped_before_audiveris(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline.audiveris, "transcribe", lambda *a: pytest.fail("Audiveris ran"))
     staves(tmp_path / "small.png", 5)
@@ -29,12 +37,6 @@ def test_an_image_with_too_few_pixels_is_stopped_before_audiveris(tmp_path, monk
 def test_audiveris_reading_is_kept_as_it_was_before_claude_changes_it(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     staves(tmp_path / "page.png", 24)
-
-    def audiveris(image, out_dir):  # its export holds the score as an .xml file, as Audiveris's does
-        mxl = out_dir / f"{image.stem}.mxl"
-        score = m21.stream.Score([m21.stream.Part([m21.stream.Measure([m21.note.Note("C4", quarterLength=4)])])])
-        write_mxl(mxl, f"{image.stem}.xml", score.write("musicxml", out_dir / "score.musicxml").read_text(encoding="utf-8"))
-        return [mxl]
 
     seen = {}
 
@@ -49,6 +51,24 @@ def test_audiveris_reading_is_kept_as_it_was_before_claude_changes_it(tmp_path, 
     transcribe([tmp_path / "page.png"], tmp_path / "out", log=lambda m: None)
     assert seen == {"kept": True, "answers": tmp_path / "out" / "work" / "claude"}
     assert claude.RECORD is None  # the answers of the next run go to its own folder
+
+
+def test_a_scan_audiveris_reads_little_of_is_stopped_before_claude_reads_it(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    staves(tmp_path / "page.png", 24)
+    reading = Reading([], 0, "", {}, legibility="partly", problems=("blur",))
+    monkeypatch.setattr(pipeline.audiveris, "transcribe", audiveris)
+    monkeypatch.setattr(pipeline, "read_scan_text", lambda pages, bands: [])
+    monkeypatch.setattr(pipeline, "ask", lambda page, omr, log: reading)
+    monkeypatch.setattr(pipeline, "correct", lambda mxl, reading, scan: "")
+    monkeypatch.setattr(pipeline, "poor", lambda mxl, omr: "61 notes and 200 rests")
+    monkeypatch.setattr(pipeline, "read_again", lambda *a, **k: pytest.fail("Claude read the systems"))
+    with pytest.raises(PoorImage) as stop:
+        transcribe([tmp_path / "page.png"], tmp_path / "out", log=lambda m: None, check=True)
+    assert stop.value.problems == ["Audiveris, which recognises the music, could read little of it.", "Blur"]
+    assert stop.value.cost is None
+    # Claude's view of the first page waits for the run that goes on regardless.
+    assert _kept(tmp_path / "out" / "work", [tmp_path / "page.png"]) == reading
 
 
 def test_a_scan_is_poor_where_audiveris_reads_little_or_claude_little():
