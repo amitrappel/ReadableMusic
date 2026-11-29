@@ -12,7 +12,6 @@ Runs only when ANTHROPIC_API_KEY is set (`uv run --env-file .env ...`), at about
 score. Any failure leaves the recognised score as it is.
 """
 
-import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -115,13 +114,11 @@ def system_start(xml: str) -> tuple[int, tuple[int, int, int, int]] | None:
 
 def ask(page: Image.Image, omr: Path, log=print) -> Reading | None:
     """Claude's reading of page, which Audiveris recognised as the first sheet of omr."""
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not claude.available():
         return None
     log(Step("Claude is checking the first page", "Recognition often misreads the clefs, key and time signature, "
              "and the title and credits, which the first page shows."))
     try:
-        import anthropic
-
         start = system_start(sheet(omr, 1))
         if not start:
             return None
@@ -133,9 +130,9 @@ def ask(page: Image.Image, omr: Path, log=print) -> Reading | None:
         if (top := round(box[1] * k)) > HEADER_MIN * page.height:  # titles and credits, often small
             images += [claude.image_block(page.crop((round(a * page.width), 0, round(b * page.width), top)))
                        for a, b in ((0, 0.6), (0.4, 1))]
-        got, cost, stop = claude.answer(anthropic.Anthropic(timeout=180.0),
-                                 [{"role": "user", "content": [*images, {"type": "text", "text": PROMPT}]}], SCHEMA, 16000,
-                                 what="first page")
+        got, cost, stop = claude.answer(claude.client(180.0),
+                                        [{"role": "user", "content": [*images, {"type": "text", "text": PROMPT}]}],
+                                        SCHEMA, 16000, what="first page")
         if got is None:
             log(f"Claude did not read the page ({stop})")
             return None

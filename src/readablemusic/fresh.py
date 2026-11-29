@@ -13,7 +13,6 @@ draft does (apply). The edge of the photo cut off the labels ("…ss"), so Claud
 staves of all systems at once, from their left ends side by side.
 """
 
-import os
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
@@ -260,14 +259,12 @@ def read_fresh(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
     load_sheets gives the pages Audiveris read. Return the (part, measure) indices written,
     for beaming, and the chord symbols by measure index; nothing, and the file as it was,
     on any failure."""
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not claude.available():
         return set(), []
     try:
-        import anthropic
-
         sheets = load_sheets()
         places = bands(page_systems(omr), [page.height for page in sheets])
-        client = anthropic.Anthropic(timeout=600.0)
+        client = claude.client(600.0)
         images, prompts, answers, first, cost = [], [], [], 1, 0.0
         for k, (sheet, width, box, slope) in enumerate(places, 1):
             log(Step(f"Claude is reading system {k} of {len(places)}", "Recognition could read little of this "

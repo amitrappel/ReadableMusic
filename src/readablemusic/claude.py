@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import math
+import os
 from pathlib import Path
 
 from PIL import Image
@@ -24,6 +25,19 @@ MAX_IMAGE_BYTES = 3_500_000  # the API takes 5 MB an image after base64
 CURSIVE = ("Hebrew written by hand is often in cursive script, whose letters look unlike printed ones "
            '(a cursive alef is drawn much like "lc"): read it as such.')
 RECORD: Path | None = None  # the folder each answer is kept in, set by record()
+
+
+def available() -> bool:
+    """Whether Claude may be asked: only with ANTHROPIC_API_KEY set, which the web app takes
+    away from a job without the access code."""
+    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def client(timeout: float):
+    """A client to ask Claude through, waiting at most timeout seconds for an answer."""
+    import anthropic
+
+    return anthropic.Anthropic(timeout=timeout)
 
 
 def record(folder: Path | None) -> None:

@@ -19,7 +19,6 @@ ANTHROPIC_API_KEY; any failure leaves Audiveris's first reading.
 """
 
 import math
-import os
 import shutil
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -67,12 +66,10 @@ Count = list[tuple[int, int]]  # (staves, measures) of each system of a page
 def start(pages: list[Image.Image]) -> list[Future] | None:
     """Ask Claude to count the systems of each page, in the background: for each page, a
     future of (its count or None, cost, why it stopped). None without a key."""
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not claude.available():
         return None
     try:
-        import anthropic
-
-        client = anthropic.Anthropic(timeout=180.0)
+        client = claude.client(180.0)
         blocks = [claude.image_block(page.convert("L")) for page in pages]
     except Exception:
         return None

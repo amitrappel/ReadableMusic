@@ -1,7 +1,6 @@
 """Scan to MusicXML, shared by the command line and the web worker."""
 
 import json
-import os
 import shutil
 from dataclasses import asdict
 from pathlib import Path
@@ -225,9 +224,8 @@ def _transcribe(inputs: list[Path], out_dir: Path, log, check: bool) -> list[Pat
         if check and (problems := _problems(reading, why)):
             if reading:
                 _keep(work, inputs, reading)
-            key = os.environ.get("ANTHROPIC_API_KEY")
-            raise PoorImage(problems, SYSTEM_COST * len(page_systems(omr)) if key else None)
-        if os.environ.get("ANTHROPIC_API_KEY") and why:
+            raise PoorImage(problems, SYSTEM_COST * len(page_systems(omr)) if claude.available() else None)
+        if claude.available() and why:
             log(f"Claude reads the systems itself, as Audiveris's reading is too poor to correct ({why})")
             rewritten, chords = read_fresh(mxls[0], omr, lambda: _sheets(inputs, kept), log)
         else:

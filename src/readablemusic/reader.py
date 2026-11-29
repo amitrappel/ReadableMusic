@@ -36,7 +36,6 @@ About 7 cents a system; runs only with ANTHROPIC_API_KEY. Any failure keeps Audi
 
 import json
 import math
-import os
 import re
 import xml.etree.ElementTree as ET
 from fractions import Fraction
@@ -51,6 +50,7 @@ from . import claude
 from .audiveris import INTERLINE, PICTURE, read_mxl, sheet_systems, sheets, write_mxl
 from .chords import Chord
 from .musicxml import (
+    ACCIDENTAL_OF,
     SEMITONES,
     bottom_line,
     key_alters,
@@ -75,8 +75,9 @@ DENOMINATOR = {name: den for den, name in TYPES.items()}
 PITCH = r"[A-G](?:##|#|bb|b)?\d"
 EVENT = re.compile(rf"(r|s|{PITCH}(?:\+{PITCH})*) (16|32|1|2|4|8)([.t~^()]*)(?: ?\[([^\]]*)\])?")
 SEPARATOR = re.compile(r"\s*(?:,\s*|$)")
+SPELLED = re.compile(r"([A-G])(##|#|bb|b)?(\d)")  # a pitch as the draft writes it: step, sign, octave
 ALTER = {"": 0, "#": 1, "##": 2, "b": -1, "bb": -2}
-ACCIDENTAL = {0: "natural", 1: "sharp", 2: "double-sharp", -1: "flat", -2: "flat-flat"}
+SIGN = {alter: sign for sign, alter in ALTER.items()}
 MOVABLE = ("direction", "harmony", "sound")  # placed by their onset among the notes
 DUET_CHORDS = 0.3  # share of a staff's notes on one stem in chords from which two parts share it
 TEXT = ("words", "dynamics", "rehearsal", "segno", "coda")  # the directions that Claude's reading replaces
@@ -218,7 +219,13 @@ def _pitch(note: ET.Element) -> str:
         place = note.find("unpitched")
         return "B4" if place is None else (place.findtext("display-step") or "B") + (place.findtext("display-octave") or "4")
     alter = int(float(p.findtext("alter") or 0))
-    return p.findtext("step") + {0: "", 1: "#", 2: "##", -1: "b", -2: "bb"}.get(alter, "") + p.findtext("octave")
+    return p.findtext("step") + SIGN.get(alter, "") + p.findtext("octave")
+
+
+def _spelled(pitch: str) -> tuple[str, int, str]:
+    """('F', 1, '4') for 'F#4': step, alteration and octave."""
+    step, sign, octave = SPELLED.fullmatch(pitch).groups()
+    return step, ALTER[sign or ""], octave
 
 
 def _length(note: ET.Element, divisions: int) -> str:
@@ -378,11 +385,11 @@ def _note(ev: dict, voice: int, pitch: str | None, chord: bool, tie_stop: bool, 
     if chord:
         ET.SubElement(n, "chord")
     if pitch:
-        step, alter, octave = re.fullmatch(r"([A-G])(##|#|bb|b)?(\d)", pitch).groups()
+        step, alter, octave = _spelled(pitch)
         p = ET.SubElement(n, "pitch")
         ET.SubElement(p, "step").text = step
-        if ALTER[alter or ""]:
-            ET.SubElement(p, "alter").text = str(ALTER[alter or ""])
+        if alter:
+            ET.SubElement(p, "alter").text = str(alter)
         ET.SubElement(p, "octave").text = octave
     else:
         ET.SubElement(n, "rest")
@@ -395,7 +402,7 @@ def _note(ev: dict, voice: int, pitch: str | None, chord: bool, tie_stop: bool, 
     for _ in range(ev["dots"]):
         ET.SubElement(n, "dot")
     if accidental is not None:
-        ET.SubElement(n, "accidental").text = ACCIDENTAL[accidental]
+        ET.SubElement(n, "accidental").text = ACCIDENTAL_OF[accidental]
     if ev["triplet"]:
         modification = ET.SubElement(n, "time-modification")
         ET.SubElement(modification, "actual-notes").text = "3"
@@ -427,8 +434,8 @@ def _printed(voices: list[list[dict]], tied_in: dict[int, set], fifths: int) -> 
             t += ev["duration"]
     state, out = {}, set()
     for t, v, k, pitch, tied in sorted(notes):
-        step, alter, octave = re.fullmatch(r"([A-G])(##|#|bb|b)?(\d)", pitch).groups()
-        place, alter = (step, octave), ALTER[alter or ""]
+        step, alter, octave = _spelled(pitch)
+        place = (step, octave)
         if tied:
             continue
         if alter != state.get(place, key.get(step, 0)):
@@ -446,7 +453,7 @@ def _voice(events: list[dict], voice: int, tied_in: set, printed: set) -> tuple[
         # A tie goes on to the same pitch in the voice's next note, or over the barline.
         tied = {p for p in ev["pitches"] if ev["tie"] and (k + 1 == len(events) or p in events[k + 1]["pitches"])}
         notes = [_note(ev, voice, p, j > 0, p in tied_in, p in tied,
-                       ALTER[re.fullmatch(r"[A-G](##|#|bb|b)?\d", p).group(1) or ""] if (voice, k, p) in printed else None)
+                       _spelled(p)[1] if (voice, k, p) in printed else None)
                  for j, p in enumerate(ev["pitches"] or [None])]
         tied_in = tied
         if ev["pitches"]:
@@ -715,8 +722,8 @@ def _step(pitch: str) -> int:
 
 
 def _class(pitch: str) -> int:
-    step, alter, _ = re.fullmatch(r"([A-G])(##|#|bb|b)?(\d)", pitch).groups()
-    return (SEMITONES[step] + ALTER[alter or ""]) % 12
+    step, alter, _ = _spelled(pitch)
+    return (SEMITONES[step] + alter) % 12
 
 
 def _clashes(pitches: list[str], others: list[str]) -> int:
@@ -1136,11 +1143,9 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
     the most first, for at most CAP dollars, and only those measures change (see apply).
     A part on several staves is written as one part a staff. Return the (part, measure)
     indices rewritten, for beaming, and the chord symbols by measure index."""
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not claude.available():
         return set(), []
     try:
-        import anthropic
-
         name, text = read_mxl(mxl)
         head, root = parse(text)
         one_staff_parts(root)
@@ -1161,7 +1166,7 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
                 return set(), []
             log(f"Measures whose notes do not add up: {', '.join(n for ns in numbers for n, m in ns.items() if m in doubtful)}")
         pages = load_sheets()
-        client = anthropic.Anthropic(timeout=600.0)
+        client = claude.client(600.0)
         answers, again, spent, guess, left, doubted = [None] * len(systems), 0, 0.0, SYSTEM_COST, [], []
 
         def affordable() -> bool:
