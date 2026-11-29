@@ -57,7 +57,7 @@ def hashes(omr: Path) -> str:
 
 
 def replay(saved: Path, raw: Path, dest: Path) -> None:
-    stem = next(saved.glob("*.mxl")).stem
+    stem = raw.stem
 
     def saved_transcribe(image: Path, out_dir: Path) -> list[Path]:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -95,20 +95,21 @@ def replay(saved: Path, raw: Path, dest: Path) -> None:
 def main() -> None:
     label, wanted = sys.argv[1], sys.argv[2:]
     print(f"readablemusic from {Path(readablemusic.__file__).parent}", flush=True)
+    raws = {p.stem: p for p in RAW.iterdir()}
     for folder in sorted(p for p in SAMPLES.iterdir() if p.is_dir()):
         saved = folder / "work"
         if not any(saved.glob("*.mxl")) or (wanted and not any(w in folder.name for w in wanted)):
             continue
-        stem = next(saved.glob("*.mxl")).stem
-        raw = next((p for p in RAW.iterdir() if p.stem == stem), None)
-        if raw is None:
+        # The reading of the whole input: a run of its first page alone may be saved beside it.
+        stem = next((m.stem for m in sorted(saved.glob("*.mxl")) if m.stem in raws), None)
+        if stem is None:
             print(f"no input in samples/raw for {folder.name}", flush=True)
             continue
         dest = OUT / label / folder.name
         shutil.rmtree(dest, ignore_errors=True)
         dest.mkdir(parents=True)
         start = time.monotonic()
-        replay(saved, raw, dest)
+        replay(saved, raws[stem], dest)
         failed = "FAILED" in (dest / "log.txt").read_text(encoding="utf-8")
         print(f"{time.monotonic() - start:5.0f}s  {'FAILED' if failed else 'ok    '}  {folder.name}", flush=True)
 
