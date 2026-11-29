@@ -202,6 +202,9 @@ ElementTree or as text.
 - `uv run python eval/replay.py LABEL [name ...]`: the pipeline again on the Audiveris
   results saved in `work/samples`, without Audiveris or Claude, into `work/replay/LABEL`.
   Two labels compared with `diff -r` show whether a change to the code changes any output.
+  It takes each sample's reading named as its input in `samples/raw`. The steps that ask
+  Claude do not run, so it does not check them; where Claude read a sample, the saved
+  `.mxl` already holds what Claude changed.
 - `uv run python eval/build_set.py 6` then `uv run python eval/run.py`: six Bach chorales
   from music21 with known answers, rendered as four staves, as two shared staves, and as
   bad scans; scores notes (F1) and lyrics. Last measured in round 5 (notes/lyrics: satb
@@ -306,6 +309,9 @@ Lessons from the rounds (newest last):
   sample is run and regenerated, and each automatic correction is checked against the
   original around it.
 - Files for the user go in `work/samples/<song>/`; scratch work stays elsewhere.
+- Each run's files are named for what they hold (`<song> - page 1`, `<song> - 2 חמשות`), and
+  code and people pick a file by its name, matching the input it came from, never by which
+  comes first: the replay skipped three samples that way until 2026-11-29.
 - Each round is written up as a new section at the end of [history.md](history.md), and
   this file and [open-issues.md](open-issues.md) are brought up to date with it; what the
   round taught goes into the lessons above, always.

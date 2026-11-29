@@ -106,17 +106,8 @@ In Git Bash, `docker` needs `MSYS_NO_PATHCONV=1` for paths inside the container,
 line endings on checkout: with `core.autocrlf` on, Git on Windows would otherwise give them
 Windows line endings, and Bash fails on those with `$'\r': command not found`.
 
-Checked after the merge with round 5 (2026-11-07), against Windows results:
-
-- Irish Blessing matched current `master` on Windows, except that the image kept the last
-  lyric line ("hand. May God hold in the palm of His hand."), which Windows missed.
-- Siyahamba matched an earlier Windows result exactly.
-- ניגע אל החלום (3 pages) matched an earlier Windows result in notes, title and Hebrew
-  credits (repaired from the page), with one more lyric syllable. Current `master` on
-  Windows crashed on it (see Open items). On Railway it took 110 s and matched the local
-  image exactly.
-
-The three samples together peaked at 1.5 GB.
+The image was last compared with results on Windows when the site went live: see
+[history.md](history.md), "Hosting on Railway".
 
 ## Open items
 

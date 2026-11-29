@@ -431,6 +431,23 @@ Clefs were reread in 13 stretches: All My Loving (5), Dr. Doolittle (6), נוע�
   rerun it). `work/samples-round4` holds the run before this round for comparison.
 - The local server must be restarted to pick up pipeline changes.
 
+## Hosting on Railway (2026-11-07)
+
+The web app went live on Railway, built from the `hosting` branch, which was then merged
+into `master`; Railway now deploys from `master`. The setup, the sizing and the limits
+against abuse are in [deployment.md](deployment.md). After the merge with round 5, the
+Docker image was compared with results on Windows:
+
+- Irish Blessing matched `master` on Windows, except that the image kept the last lyric
+  line ("hand. May God hold in the palm of His hand."), which Windows missed.
+- Siyahamba matched an earlier Windows result exactly.
+- ניגע אל החלום (3 pages) matched an earlier Windows result in notes, title and Hebrew
+  credits (repaired from the page), with one more lyric syllable. `master` on Windows
+  crashed on it (see "The server and the command line" in [open-issues.md](open-issues.md)).
+  On Railway it took 110 s and matched the local image exactly.
+
+The three samples together peaked at 1.5 GB.
+
 ## Bar-by-bar review: accidentals, ties and lyrics from the PDF drawing (round 6, 2026-11-08)
 
 The user reads Fly Me to the Moon against the original from bar 1 and reports every

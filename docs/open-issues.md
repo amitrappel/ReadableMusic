@@ -1,7 +1,8 @@
 # Open issues
 
 What is known to be wrong or missing, gathered from every round's "Still open" list in
-[history.md](history.md) and checked against the code and the later rounds (2026-11-15).
+[history.md](history.md) and checked against the code and the later rounds, up to round 12
+(2026-11-29).
 Where an item names a sample, it was seen there.
 
 ## Recognition (Audiveris)
@@ -63,6 +64,9 @@ Where an item names a sample, it was seen there.
 - **The PDF's words can come out garbled:** Fair Phyllis's bass, bar 13, sang "teraf" for
   "af-ter" after the PDF's text replaced Audiveris's syllables (round 11; Claude's reading
   mended it there only).
+- **Words split as the PDF prints them** (round 12): a word the PDF prints in syllables
+  without a hyphen stays two words ("oth er", Fly Me to the Moon), and words it prints
+  without spaces stay one ("Welcometothenew").
 - **Lyric coverage** was below 75% of the letters on Michtav le-achi, ניגע אל החלום and
   Hurricane in round 5 and has not been measured since round 6 took whole words from the
   text layer.

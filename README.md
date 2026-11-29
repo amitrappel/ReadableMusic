@@ -29,12 +29,21 @@ uv run python eval/samples.py             # every file in samples/raw -> work/sa
 uv run pytest
 ```
 
-With an Anthropic API key, Claude checks the clefs, key and time signature of the first
-system and reads the credits of scans (about 5 cents a score; `vision.py`), and on scans
-reads every system again with Audiveris's reading as a draft, lyrics and chord symbols
-included (about 7 cents a system; `reader.py`), or alone where Audiveris read too little
-(`fresh.py`). Put `ANTHROPIC_API_KEY=...` in a `.env` file, which git ignores, and add
-`--env-file .env` after `uv run`. Without a key these steps are skipped.
+With an Anthropic API key, Claude reads where Audiveris is weak; without one these steps
+are skipped:
+
+- it counts each page's systems, staves and measures while Audiveris reads, and a page
+  Audiveris read short is read again (about 2½ cents a page; `structure.py`);
+- it checks the first system's clefs, key and time and reads the credits (about 5 cents a
+  score; `vision.py`);
+- on scans it reads every system again, with Audiveris's reading as a draft, lyrics and
+  chord symbols included (about 7 cents a system; `reader.py`), or alone where Audiveris
+  read too little (about 8 cents a system; `fresh.py`);
+- on a notation program's PDF it reads again only the systems with measures that do not
+  add up, for at most 20 cents a song (`reader.py`).
+
+Put `ANTHROPIC_API_KEY=...` in a `.env` file, which git ignores, and add `--env-file .env`
+after `uv run`.
 
 ## License
 
