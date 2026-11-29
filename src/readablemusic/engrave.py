@@ -211,7 +211,7 @@ def lines(first: list[int], inner: list[int], room: int, marks: set[int] = froze
 
 def _marks(parts: list[ET.Element]) -> set[int]:
     """Indices of the measures with a rehearsal mark, or a circled number, which marks where
-    a voice of a canon comes in (reader.direction)."""
+    a voice of a canon comes in (notation.direction)."""
     return {k for part in parts for k, m in enumerate(part.findall("measure"))
             if m.find(".//rehearsal") is not None or any(w.get("enclosure") == "circle" for w in m.iter("words"))}
 

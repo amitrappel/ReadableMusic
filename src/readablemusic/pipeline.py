@@ -13,6 +13,7 @@ from .chords import add_chords, text_chords
 from .clefs import fix_clefs
 from .engrave import line_breaks
 from .fresh import poor, read_fresh
+from .notation import beam, open_endings
 from .ocr import read_scan_text, repair_hebrew_credits
 from .pages import (
     blank_outside_music,
@@ -37,7 +38,7 @@ from .pagetext import (
 from .parts import merge_parts, number_pickup, standardize_names
 from .pdf import fix_symbols, fix_text, has_text
 from .progress import Step
-from .reader import SYSTEM_COST, beam, open_endings, page_systems, read_again
+from .reader import SYSTEM_COST, page_systems, read_again
 from .staves import print_accidentals
 from .structure import settle, start
 from .tidy import clean_lyrics, drop_stray_lines, tidy

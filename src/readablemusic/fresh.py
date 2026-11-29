@@ -6,7 +6,7 @@ but only 61 of some 250 notes, and a single measure of the last system, which it
 (4 systems on the page, 3 in its score). Here Audiveris gives only where the systems are:
 each is cut from the page down to the next, so that the image holds a staff Audiveris
 missed. Claude writes out the system's staves (label, clef, key, time) and its measures in
-reader.py's format, with the hairpins, and the score is built as Audiveris exports one: a
+the notation of notation.py, with the hairpins, and the score is built as Audiveris exports one: a
 part for each staff of each system, shown only in its own, so that merge_parts gives the
 staves to voices by their labels and range. The notes then go in as Claude's reading of a
 draft does (apply). The edge of the photo cut off the labels ("…ss"), so Claude names the
@@ -26,12 +26,12 @@ from . import claude
 from .audiveris import read_mxl, write_mxl
 from .chords import Chord
 from .musicxml import CLEFS, TIME, clef_element, parse, shown, systems_of
+from .notation import DIVISIONS, parse_voice, spaces
 from .pages import TARGET_INTERLINE
 from .progress import Step
 from .reader import (
     ABOVE,
     ALSO,
-    DIVISIONS,
     FORMAT,
     MAX_ZOOM,
     STEMS,
@@ -41,8 +41,6 @@ from .reader import (
     doubts,
     level,
     page_systems,
-    parse_voice,
-    spaces,
 )
 from .reader import SCHEMA as DRAFTED
 

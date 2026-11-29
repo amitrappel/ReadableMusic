@@ -125,7 +125,8 @@ the server only for jobs with the access code. Every step that asks it can fail 
 harm: the score then stays as Audiveris read it.
 
 - Its answers come back as JSON in a fixed form. A system's reading uses a compact text
-  format (`G4+B4 2~ [hamb'|march-], r 4t`), the same one Audiveris's draft is written in.
+  format (`G4+B4 2~ [hamb'|march-], r 4t`), the same one Audiveris's draft is written in
+  (`notation.py`).
 - A measure replaces Audiveris's only where all its voices add up; a voice that does not
   add up to the time signature is shown to Claude for a second look.
 - A measure that adds up to two bars, with an event at the barline, becomes two (a
@@ -176,7 +177,8 @@ harm: the score then stays as Audiveris read it.
 | `chords.py` | chord symbols from the PDF text, or from Claude |
 | `structure.py` | Claude's count of each page's systems, staves and measures; a page read again where Audiveris found fewer |
 | `vision.py` | Claude's check of the first page |
-| `reader.py` | Claude's reading of each system of a scan, and of the systems of a notation program's PDF whose measures do not add up, with Audiveris's as a draft |
+| `reader.py` | Claude's reading of each system of a scan, and of the systems of a notation program's PDF whose measures do not add up, with Audiveris's as a draft, checked against Audiveris's |
+| `notation.py` | the text notation Claude reads and writes a system in: Audiveris's reading written in it, and Claude's written back into the MusicXML |
 | `fresh.py` | Claude's reading of each system without a draft |
 | `claude.py` | what the steps that ask Claude share: model, images, answers, cost; each answer kept for the replay |
 | `parts.py` | one part per voice; standard voice names |
