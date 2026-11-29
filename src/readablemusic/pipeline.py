@@ -177,14 +177,16 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
     # sheet n must be page n.
     if text_pdf and len(pages) == len(support):
         omr = work / f"{source.stem}.omr"
-        fixed = fix_text(omr, source)
+        fixed, added = fix_text(omr, source)
         accidentals, ties = fix_symbols(omr, source)
-        if fixed or accidentals or ties:
+        if fixed or added or accidentals or ties:
             log(Step("Taking the words and accidentals from the PDF", "This PDF holds its words and symbols as such, "
                      "which are surer than recognition's reading of them."))
             try:
                 mxls = audiveris.export(omr, work)
                 log(f"Corrected {fixed} lyric syllable(s) or word(s) from the PDF text")
+                if added:
+                    log(f"Added {added} lyric syllable(s) from the PDF text that recognition missed")
                 log(f"Corrected {accidentals} accidental(s) and added {ties} tie(s) from the PDF drawing")
             except audiveris.AudiverisError as e:
                 log(f"Keeping Audiveris's first reading; re-export failed: {e}")

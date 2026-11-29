@@ -1162,3 +1162,49 @@ disputed note at full zoom.
   read under 2/2.
 - The PDF's text can garble a word ("teraf"); Claude mends it only in the measures it reads.
 - Irish Blessing's last system lacks the tenor and lead's words (before this round too).
+
+## The PDF's words that Audiveris missed (round 12, 2026-11-29)
+
+The owner's last open item of round 11: Irish Blessing's last system had no words under
+the tenor and lead staff. Audiveris's project showed no text at all in that line (the
+bass's high notes, a slur and a triplet's "3" reach into it), and "you" read as a *pp*,
+which was printed. The step that takes the words from the PDF only corrected the words
+Audiveris had found.
+
+### What was built
+
+- `pdf._add_lyrics`, run after the PDF's text corrects Audiveris's words: the PDF's
+  characters are grouped into lines and words (a hyphen between two words makes them
+  syllables of one; Hebrew keeps its letters in text order). A word that no text item of
+  Audiveris covers, under a staff (above the next staff of its system, or under the last
+  staff nearer to it than to the next system), becomes a lyric syllable on the chord above
+  it: of the chords nearest it across, the lowest, as Audiveris links them (the lower
+  voice of a shared staff). It joins the lyric line at its height, or, two or more such
+  words, makes a new line. A dynamic read in its letters is removed.
+- The log says how many syllables were added.
+
+### Tests
+
+4 new unit tests (147 in all): a new lyric line with its chords and syllabics and the *pp*
+removed, a syllable joining Audiveris's line, a Hebrew word split by a hyphen.
+
+The replay of the saved readings (no Audiveris, no Claude) showed the step adding words on
+9 of 16 samples, 1,538 syllables in all; drawn on the pages, every one checked was a word
+printed under its staff that the output had lacked.
+
+| Song | Added | What was missing |
+|---|---|---|
+| Irish Blessing (a run with Claude, the whole song) | 11 | "hand. May God hold you in the palm of His hand." under the tenor and lead, bars 17–20; the stray *pp* gone |
+| Fly Me to the Moon | 46 | the tenor's "true… In oth er words… I love", the alto's "toot toot dap doo da oh bop" |
+| Hurricane | 216 | whole lines: "take it a-ll and leave the world be-hind" in both mezzos |
+| Michtav le-achi | 689 | the vocal percussion ("drn", "jn", "dn", "j dt j g") of whole staves |
+| נועדת לי, ניגע אל החלום | 181, 151 | syllables here and there, in Latin letters and in Hebrew |
+| You Will Be Found, Radioactive, Mamma Mia, Somethin' Stupid | 144, 99, 8, 4 | scat syllables and words |
+
+### Still open
+
+- Words printed above a staff for its upper voice (Irish Blessing bar 20) are read as a
+  direction and dropped.
+- A word the PDF prints without a hyphen stays two words ("oth er"), and words it prints
+  without spaces stay one ("Welcometothenew").
+- Letters a font maps to control characters are lost (ניגע אל החלום: "זמ" for "זמן").

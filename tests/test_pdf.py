@@ -3,7 +3,7 @@ import zipfile
 
 from reportlab.pdfgen import canvas
 
-from readablemusic.pdf import fix_symbols, fix_text
+from readablemusic.pdf import Char, _text_lines, fix_symbols, fix_text
 
 # Text. A 200 x 100 pt page rendered 2 px per point, so the picture is 400 px wide.
 WORDS = """<sheet><page><picture width="400" height="200"/>
@@ -31,7 +31,7 @@ def test_fix_text_takes_text_from_pdf(tmp_path):
         z.writestr("book.xml", BOOK)
         z.writestr("sheet#1/sheet#1.xml", WORDS)
 
-    assert fix_text(omr, pdf) == 3
+    assert fix_text(omr, pdf) == (3, 0)
     with zipfile.ZipFile(omr) as z:
         sheet = z.read("sheet#1/sheet#1.xml").decode()
         assert 'value="world"' in sheet and 'value="Mezzo"' in sheet and 'value="-"' not in sheet
@@ -60,11 +60,79 @@ def test_fix_text_turns_a_word_read_as_verse_number_into_a_syllable(tmp_path):
         z.writestr("book.xml", BOOK)
         z.writestr("sheet#1/sheet#1.xml", VERSE_NUMBER)
 
-    assert fix_text(omr, pdf) == 1
+    assert fix_text(omr, pdf) == (1, 0)
     with zipfile.ZipFile(omr) as z:
         sheet = z.read("sheet#1/sheet#1.xml").decode()
     assert 'kind="Syllable" syllabic="SINGLE" value="doo"' in sheet
     assert re.search(r'<relation source="7" target="9">\s*<chord-syllable', sheet)
+
+
+# Words Audiveris missed: a 200 x 100 pt page read at 2 px per point, one staff from y 40 to
+# 80 px, and a chord under the centre of each word, two (of two voices) under "God".
+MISSED = """<sheet last-persistent-id="30"><picture width="400" height="200"/><scale><interline main="10"/></scale>
+<page><system id="1"><part id="1"><staff id="1" left="20" right="380">
+<lines><line><point x="20" y="40"/><point x="380" y="40"/></line>
+<line><point x="20" y="80"/><point x="380" y="80"/></line></lines></staff></part><sig><inters>
+<head-chord staff="1" id="10"><bounds x="{may}" y="50" w="16" h="30"/></head-chord>
+<head-chord staff="1" id="11"><bounds x="{god}" y="30" w="16" h="30"/></head-chord>
+<head-chord staff="1" id="12"><bounds x="{god}" y="50" w="16" h="30"/></head-chord>
+<head-chord staff="1" id="13"><bounds x="{a}" y="50" w="16" h="30"/></head-chord>
+<head-chord staff="1" id="14"><bounds x="{gain}" y="50" w="16" h="30"/></head-chord>
+{line}<dynamics shape="DYNAMICS_PP" id="20"><bounds x="{god}" y="100" w="16" h="20"/></dynamics>
+</inters><relations>
+{relation}<relation source="12" target="20"><chord-dynamics grade="1"/></relation>
+</relations></sig></system></page></sheet>"""
+MAY_READ = """<lyric-line number="1" font="20" staff="1" id="15"><bounds x="60" y="100" w="40" h="16"/></lyric-line>
+<lyric-item kind="Syllable" syllabic="SINGLE" value="May" font="20" staff="1" id="16">
+<bounds x="60" y="100" w="40" h="16"/><location x="60" y="116"/></lyric-item>
+"""
+MAY_SUNG = """<relation source="15" target="16"><containment/></relation>
+<relation source="10" target="16"><chord-syllable grade="1"/></relation>
+"""
+
+
+def missed_words(tmp_path, line="", relation=""):
+    """Run fix_text on words drawn under the staff of MISSED; return its count and the sheet."""
+    pdf, omr = tmp_path / "score.pdf", tmp_path / "score.omr"
+    c = canvas.Canvas(str(pdf), pagesize=(200, 100))
+    c.setFont("Helvetica", 12)
+    c.drawString(20, 92, "Title")  # above the staff: not lyrics
+    centres = {}
+    for word, x in [("May", 30), ("God", 70), ("a", 110), ("-", 122), ("gain", 135)]:
+        c.drawString(x, 40, word)
+        centres[word] = round(2 * (x + c.stringWidth(word, "Helvetica", 12) / 2)) - 8
+    c.save()
+    with zipfile.ZipFile(omr, "w") as z:
+        z.writestr("book.xml", BOOK)
+        z.writestr("sheet#1/sheet#1.xml", MISSED.format(may=centres["May"], god=centres["God"], a=centres["a"],
+                                                        gain=centres["gain"], line=line, relation=relation))
+    fixed = fix_text(omr, pdf)
+    with zipfile.ZipFile(omr) as z:
+        return fixed, z.read("sheet#1/sheet#1.xml").decode()
+
+
+def test_words_audiveris_missed_under_a_staff_become_a_lyric_line(tmp_path):
+    fixed, sheet = missed_words(tmp_path)
+    assert fixed == (0, 4)
+    assert re.search(r'<lyric-line number="1" [^>]*staff="1" id="31">', sheet)
+    items = re.findall(r'<lyric-item kind="Syllable" syllabic="(\w+)" value="([^"]*)" [^>]*id="(\d+)">', sheet)
+    assert sorted((value, syllabic) for syllabic, value, _ in items) == [
+        ("God", "SINGLE"), ("May", "SINGLE"), ("a", "BEGIN"), ("gain", "END")]
+    chord = {value: re.search(rf'<relation source="(\d+)" target="{i}">\s*<chord-syllable', sheet).group(1)
+             for _, value, i in items}
+    assert chord == {"May": "10", "God": "12", "a": "13", "gain": "14"}  # the lower voice under "God"
+    assert all(re.search(rf'<relation source="31" target="{i}">\s*<containment', sheet) for *_, i in items)
+    assert "DYNAMICS_PP" not in sheet and 'target="20"' not in sheet  # "God" read as pp
+    assert 'last-persistent-id="35"' in sheet and "Title" not in sheet
+
+
+def test_a_syllable_audiveris_missed_joins_its_lyric_line(tmp_path):
+    fixed, sheet = missed_words(tmp_path, MAY_READ, MAY_SUNG)
+    assert fixed == (0, 3)
+    assert sheet.count("<lyric-line ") == 1
+    added = re.findall(r'value="([^"]*)" [^>]*id="(3\d)">', sheet)
+    assert sorted(value for value, _ in added) == ["God", "a", "gain"]
+    assert all(re.search(rf'<relation source="15" target="{i}">\s*<containment', sheet) for _, i in added)
 
 
 # Symbols. A 200 x 100 pt page read at 2 px per point, with an interline of 20 px.
@@ -174,3 +242,10 @@ def test_tie_across_a_system_break_is_linked(tmp_path):
         sheet = z.read("sheet#1/sheet#1.xml").decode()
     assert re.search(r'<slur [^>]*right-extension="22"[^>]*id="21"', sheet)
     assert re.search(r'<slur [^>]*left-extension="21"[^>]*id="22"', sheet)
+
+
+def test_a_hebrew_word_keeps_its_letters_in_text_order():
+    # של-ום as printed: text order runs right to left, the hyphen between the syllables.
+    chars = [Char(x, x + 6, 50, 12, c) for x, c in [(50, "ש"), (44, "ל"), (36, "-"), (26, "ו"), (20, "ם")]]
+    assert [("".join(ch.c for ch in chs), syllabic) for chs, syllabic in _text_lines(chars)[0]] == [
+        ("ום", "END"), ("של", "BEGIN")]

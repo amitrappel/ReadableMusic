@@ -69,9 +69,10 @@ Decisions by the project owner:
    A barline that Audiveris found but put inside a measure (it missed the time signature)
    is left to Claude's reading of the system (step 9). Each difference goes to the log.
 6. **What the PDF says for sure** (`pdf.py`, notation-software PDFs only). The PDF's text
-   replaces the OCR'd lyrics and words, with whole words; music-font characters correct
-   or add accidentals; flat curves add ties, also across system and page breaks. Audiveris
-   then exports the corrected project again.
+   replaces the OCR'd lyrics and words, with whole words, and adds as lyrics the words
+   under a staff that Audiveris did not detect at all, each on the chord above it;
+   music-font characters correct or add accidentals; flat curves add ties, also across
+   system and page breaks. Audiveris then exports the corrected project again.
 7. **Claude checks the first page** (`vision.py`, with a key). It reads the first system's
    clefs, the key and time signatures, the credits and footnotes, whether the words are
    printed above the systems as lines of verse, and how legible the page is. Where it
@@ -283,6 +284,14 @@ Lessons from the rounds (newest last):
 - **Judge a disputed note at full zoom** (round 11). At page size the soprano's "but" in
   Fair Phyllis bar 12 looked level with the alto's, and Claude's reading looked a beat
   late; at ten times, the soprano's rest was a whole rest and Claude was right.
+- **A gap seen in one song is worth looking for in all** (round 12). The owner reported the
+  missing words of one system of Irish Blessing; the replay of the saved readings found
+  the same gap on 9 of 16 samples, 1,538 syllables, whole lines of some. A fix for the
+  reported case is checked on every sample before any paid run.
+- **A large count is not a sign of noise: draw it on the page** (round 12). 689 syllables
+  added to Michtav le-achi and items like "k", "li" and "pr" in Hurricane looked like
+  garbage; drawn as boxes on the pages they were the vocal percussion and the PDF's own
+  syllables, all printed and all missing from the output.
 
 ## How work is done
 

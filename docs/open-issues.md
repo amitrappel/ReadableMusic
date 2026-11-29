@@ -22,8 +22,9 @@ Where an item names a sample, it was seen there.
 - **Two-note chords on one staff** sometimes lose a note (phase 0; not measured since).
 - **Hebrew lyrics** are read with the English OCR model, which splits them wrongly; on a
   notation program's PDF the text layer mends the letters but not the split.
-- **Syllables Audiveris did not detect** at all stay missing, though the PDF's text has
-  them (Fly Me to the Moon, alto bar 15: `me`).
+- **Syllables Audiveris did not detect** at all are added from a notation program's PDF
+  since 2026-11-29 (`pdf._add_lyrics`), but only under a staff and on a chord within an
+  interline across; on scans they stay missing.
 - **Augmentation dots in pictures of about 100 DPI:** without Claude's reading, 14 of the
   bass's dotted halves in Agni Parthene lose their dot.
 - **Words printed between the systems** (Agni Parthene: four lines of verses above each
@@ -43,11 +44,15 @@ Where an item names a sample, it was seen there.
   misreads the rhythms of bars 9, 12–14, 23–24 and 30–31. Since round 11 Claude rereads
   those systems, but the cap of 20 cents covers about two of its five (page 1: bars 12–14
   right, bar 9 left at the cap before the spending order was changed).
-- **Irish Blessing's last system has no words under the tenor and lead staff** ("hand. May
-  God hold you in the palm of His hand.", printed bars 17–20), before round 11 too; the
-  bass's words there are kept. Seen in round 11, not yet looked into.
+- **Words printed above a staff for its upper voice** (Irish Blessing, bar 20: "Hold you
+  in the palm of His hand.", the tenor's words for its eighths) are read by Audiveris as a
+  direction, which `tidy.py` drops as longer than four words. The words under that staff,
+  which Audiveris missed, are added from the PDF since 2026-11-29.
 - **A pickup printed as bar 1** (Irish Blessing) is numbered 0 like any pickup, so every
   bar number is one less than printed.
+- **Letters a PDF's font maps to control characters are lost:** ניגע אל החלום stores a
+  final nun (ן) as `0x11` and a hyphen as `0x12`, so "זמן" comes out "זמ" and "בין" "בי",
+  both in the words Audiveris read and in those added from the PDF.
 - **The PDF's words can come out garbled:** Fair Phyllis's bass, bar 13, sang "teraf" for
   "af-ter" after the PDF's text replaced Audiveris's syllables (round 11; Claude's reading
   mended it there only).

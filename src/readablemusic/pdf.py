@@ -11,7 +11,10 @@ again (see audiveris.export). Sheet n of the project must be page n of the PDF.
   directions) replaces the OCR'd value. A syllable takes its whole word, though OCR may
   have boxed only part of it, and a word taken for a verse number becomes a syllable of the
   chord above it. Lyric syllables with no text under them (symbols read as text) are
-  removed; text that Audiveris did not detect at all is not added.
+  removed. A word under a staff that Audiveris did not detect at all (Irish Blessing's
+  last system, where the high notes of the staff below reach into the line) joins the
+  lyric line at its height, or, two or more of them, makes a new lyric line; each syllable
+  goes to the chord above it, and a dynamic read in its letters ('you' as pp) is removed.
 - Symbols (fix_symbols): notation programs print accidentals as characters of a music font
   and draw ties as filled curves. Audiveris misses some of them: an accidental that touches
   a lyric is taken into the text, and a tie that runs along a staff line is lost with it.
@@ -26,6 +29,7 @@ again (see audiveris.export). Sheet n of the project must be page n of the PDF.
 import ctypes
 import html
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import NamedTuple
@@ -61,6 +65,9 @@ TIE_REACH = 1.5  # from the end of a tie to its notehead
 TIE_WIDTH = 0.8  # least width of a tie
 STAFF_END = 2.0  # from the end of half a tie to the end of its staff
 FLAT = 0.5  # a tie's height is at most this share of its width
+LYRICS_BELOW = 10  # the farthest a lyric line lies below the last staff of its system
+LETTER_HEIGHT = 0.65  # of a text line's font height: the box of a word's letters
+SYLLABIC = {(False, False): "SINGLE", (False, True): "BEGIN", (True, True): "MIDDLE", (True, False): "END"}
 
 
 class Char(NamedTuple):
@@ -82,24 +89,26 @@ def has_text(pdf_path: Path) -> bool:
                for n in range(len(pdf)) for obj in pdf[n].get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_TEXT]))
 
 
-def fix_text(omr: Path, pdf_path: Path) -> int:
-    """Rewrite the lyric syllables and words in omr from the PDF's text; return how many changed.
+def fix_text(omr: Path, pdf_path: Path) -> tuple[int, int]:
+    """Rewrite the lyric syllables and words in omr from the PDF's text, and add the lyric
+    syllables Audiveris missed; return how many changed and how many were added.
 
     Sheet n of the project must be page n of the PDF.
     """
     pdf = pdfium.PdfDocument(pdf_path)
-    changed = 0
+    changed = added = 0
     renames: dict[str, Counter] = defaultdict(Counter)  # OCR'd part-name word -> PDF text
     entries = read_project(omr)
     for e, (info, data) in enumerate(entries):
         if (n := sheet_number(info.filename)) is not None and n <= len(pdf):
             xml, k = _fix_sheet(data.decode("utf-8"), pdf[n - 1], renames)
-            entries[e], changed = (info, xml.encode("utf-8")), changed + k
+            xml, a = _add_lyrics(xml, pdf[n - 1])
+            entries[e], changed, added = (info, xml.encode("utf-8")), changed + k, added + a
     for e, (info, data) in enumerate(entries):
         if info.filename == "book.xml":
             entries[e] = (info, _rename_parts(data.decode("utf-8"), renames).encode("utf-8"))
     write_project(omr, entries)
-    return changed
+    return changed, added
 
 
 def _rename_parts(book: str, renames: dict[str, Counter]) -> str:
@@ -211,6 +220,170 @@ def _fix_sheet(xml: str, page: pdfium.PdfPage, renames: dict[str, Counter]) -> t
     xml = re.sub(rf"\s*{DROP}<lyric-item .*?</lyric-item>", "", xml, flags=re.S) if found > dropped \
         else xml.replace(DROP, "")
     return xml, changed + (dropped if found > dropped else 0)
+
+
+def _add_lyrics(xml: str, page: pdfium.PdfPage) -> tuple[str, int]:
+    """Add as lyric syllables the words under a staff that no text item of the sheet holds;
+    return the sheet and how many were added."""
+    width, staves = PICTURE.search(xml), _staff_spans(xml)
+    if not width or not staves or "last-persistent-id" not in xml:
+        return xml, 0
+    k = page.get_width() / int(width.group(1))  # PDF points per image pixel
+    interline = int(m.group(1)) if (m := INTERLINE.search(xml)) else 20
+    boxes = [tuple(int(v) * k for v in m.groups()[3:7]) for m in TEXT_ITEM.finditer(xml) if m.group(2) is not None]
+    contains, sung = defaultdict(set), {}
+    for source, target, kind, _ in RELATION.findall(xml):
+        if kind == "containment":
+            contains[source].add(target)
+        elif kind == "chord-syllable":
+            sung[target] = source
+    lines = [line for line in _inters(xml, "lyric-line") if contains[line.attrs["id"]]]  # Audiveris leaves some empty
+    chords, dynamics = _inters(xml, "head-chord"), _inters(xml, "dynamics")
+    fonts = Counter(i.attrs["font"] for i in _inters(xml, "lyric-item") if "font" in i.attrs)
+    sheet, added = _Sheet(xml), 0
+    new_lines: dict[str, list[float]] = defaultdict(list)  # staff -> centre heights of the lines added
+    for text in _text_lines(text_chars(page)):
+        words = [(chs, syllabic) for chs, syllabic in text
+                 if any(ch.c.isalpha() for ch in chs) and not any(_inside(ch, b) for ch in chs for b in boxes)]
+        if not words:
+            continue
+        every = [ch for chs, _ in words for ch in chs]
+        y = sorted(ch.y for ch in every)[len(every) // 2] / k
+        staff = _staff_above(staves, interline, (min(ch.x0 for ch in every) + max(ch.x1 for ch in every)) / 2 / k, y)
+        line = next((ln for ln in lines if ln.attrs.get("staff") == staff
+                     and ln.y - interline / 2 <= y <= ln.y + ln.h + interline / 2), None)
+        if staff is None or (line is None and len(words) < 2):
+            continue
+        taken = {sung[t] for t in contains[line.attrs["id"]] if t in sung} if line else set()
+        placed = []
+        for chs, syllabic in words:
+            box = _box(chs, k)
+            if chord := _chord_above(chords, staff, box, interline, taken):
+                taken.add(chord.attrs["id"])
+                placed.append(("".join(ch.c for ch in chs), syllabic, box, chord))
+        if not placed or (line is None and len(placed) < 2):
+            continue
+        font = fonts.most_common(1)[0][0] if fonts else str(placed[0][2][3])
+        if line is None:
+            line_id = sheet.reserve()
+            x0, y0 = min(b[0] for _, _, b, _ in placed), min(b[1] for _, _, b, _ in placed)
+            x1, y1 = max(b[0] + b[2] for _, _, b, _ in placed), max(b[1] + b[3] for _, _, b, _ in placed)
+            number = 1 + sum(ln.attrs.get("staff") == staff and ln.cy < y for ln in lines) \
+                + sum(c < y for c in new_lines[staff])
+            sheet.add(placed[0][3], f'<lyric-line number="{number}" font="{font}" role="Lyrics" grade="0.8" '
+                      f'ctx-grade="0.8" staff="{staff}" id="{{id}}">\n'
+                      f'            <bounds x="{x0}" y="{y0}" w="{x1 - x0}" h="{y1 - y0}"/>\n          </lyric-line>',
+                      [], new=line_id)
+            new_lines[staff].append(y)
+        else:
+            line_id = line.attrs["id"]
+        for text, syllabic, (bx, by, bw, bh), chord in placed:
+            value = html.escape(text).replace("{", "{{").replace("}", "}}")
+            sheet.add(chord, f'<lyric-item kind="Syllable" syllabic="{syllabic}" value="{value}" font="{font}" '
+                      f'shape="LYRICS" grade="0.8" ctx-grade="0.8" staff="{staff}" id="{{id}}">\n'
+                      f'            <bounds x="{bx}" y="{by}" w="{bw}" h="{bh}"/>\n'
+                      f'            <location x="{bx}" y="{by + bh}"/>\n          </lyric-item>',
+                      [(line_id, "{id}", "<containment/>"), (chord.attrs["id"], "{id}", '<chord-syllable grade="1"/>')])
+            added += 1
+            for d in [d for d in dynamics if bx <= d.cx <= bx + bw and by - bh / 2 <= d.cy <= by + bh * 1.5]:
+                _remove(sheet, d)  # a dynamic read in the word's letters
+                dynamics.remove(d)
+    for staff, heights in new_lines.items():  # the lines below a line added move down a number
+        for ln in lines:
+            if ln.attrs.get("staff") == staff and (n := sum(c < ln.cy for c in heights)):
+                sheet.set(ln, "number", str(int(ln.attrs["number"]) + n))
+    return sheet.result(), added
+
+
+def _text_lines(chars: list[Char]) -> list[list[tuple[list[Char], str]]]:
+    """The page's text as lines, top to bottom, of syllables left to right: each its characters
+    in text order (Hebrew's are right to left) and its syllabic, a hyphen between two words
+    making them syllables of one."""
+    lines: list[list[tuple[int, Char]]] = []
+    for n, ch in sorted(((n, ch) for n, ch in enumerate(chars) if ch.c.strip() and ch.c.isprintable()),
+                        key=lambda nc: nc[1].y):
+        if lines and ch.y - lines[-1][0][1].y < max(ch.size, lines[-1][0][1].size) / 2:
+            lines[-1].append((n, ch))
+        else:
+            lines.append([(n, ch)])
+    out = []
+    for line in lines:
+        line.sort(key=lambda nc: nc[1].x0)
+        tokens: list[list[tuple[int, Char]] | None] = []  # None for a hyphen
+        for i, (n, ch) in enumerate(line):
+            before = line[i - 1][1]
+            if ch.c in HYPHENS:
+                tokens.append(None)
+            elif i and tokens[-1] is not None and ch.x0 - before.x1 < SPACE * max(ch.size, before.size):
+                tokens[-1].append((n, ch))
+            else:
+                tokens.append([(n, ch)])
+        syllables = []
+        for i, t in enumerate(tokens):
+            if t is not None:
+                left, right = i > 0 and tokens[i - 1] is None, i + 1 < len(tokens) and tokens[i + 1] is None
+                rtl = any(unicodedata.bidirectional(ch.c) in ("R", "AL") for _, ch in t)
+                syllables.append(([ch for _, ch in sorted(t)], SYLLABIC[(right, left) if rtl else (left, right)]))
+        out.append(syllables)
+    return out
+
+
+def _box(chars: list[Char], k: float) -> tuple[int, int, int, int]:
+    """The box of a word's letters in image pixels, as Audiveris's OCR draws it."""
+    h = round(LETTER_HEIGHT * max(ch.size for ch in chars) / k)
+    y = round(sorted(ch.y for ch in chars)[len(chars) // 2] / k - h / 2)
+    x = round(min(ch.x0 for ch in chars) / k)
+    return x, y, round(max(ch.x1 for ch in chars) / k) - x, h
+
+
+def _staff_spans(xml: str) -> list[tuple[str, int, float, float, int, int]]:
+    """(staff id, system on the sheet, top, bottom, left, right) of each staff, in page order."""
+    systems = [m.start() for m in re.finditer(r"<system ", xml)]
+    out = []
+    for m in re.finditer(r'<staff id="(\d+)" left="(\d+)" right="(\d+)">\s*<lines>(.*?)</lines>', xml, re.S):
+        ys = [float(y) for y in re.findall(r'<point x="[^"]*" y="([^"]*)"', m.group(4))]
+        if ys:
+            out.append((m.group(1), sum(at < m.start() for at in systems) - 1, min(ys), max(ys),
+                        int(m.group(2)), int(m.group(3))))
+    return out
+
+
+def _staff_above(staves: list[tuple[str, int, float, float, int, int]], interline: float, x: float,
+                 y: float) -> str | None:
+    """The staff whose lyrics a text line at x, y (its centre) would be: below it, and above
+    the next staff of its system or, under the last, nearer to it than to the next system."""
+    for i, (staff, system, _, bottom, left, right) in enumerate(staves):
+        if not (bottom < y and left - interline <= x <= right + interline):
+            continue
+        after = staves[i + 1] if i + 1 < len(staves) else None
+        if after and after[1] == system:
+            if y < after[2]:
+                return staff
+        elif y - bottom <= LYRICS_BELOW * interline and (after is None or y - bottom < after[2] - y):
+            return staff
+    return None
+
+
+def _chord_above(chords: list["Inter"], staff: str, box: tuple[int, int, int, int], interline: float,
+                 taken: set[str]) -> "Inter | None":
+    """The chord a syllable is sung on: of the free chords of its staff nearest it across, the
+    lowest, as Audiveris links them (on a staff of two voices, the lower one)."""
+    x, reach = box[0] + box[2] / 2, max(interline, box[2] / 2)
+    near = [(abs(c.cx - x), c) for c in chords
+            if c.attrs.get("staff") == staff and c.attrs["id"] not in taken and abs(c.cx - x) <= reach]
+    if not near:
+        return None
+    best = min(d for d, _ in near)
+    return max((c for d, c in near if d <= best + interline / 2), key=lambda c: c.y + c.h)
+
+
+def _remove(sheet: "_Sheet", inter: "Inter") -> None:
+    """Remove inter and its relations from the sheet."""
+    end = sheet.xml.index(f"</{inter.tag}>", inter.at) + len(f"</{inter.tag}>")
+    sheet.edits.append((inter.at, end - inter.at, ""))
+    for m in re.finditer(r'<relation source="(\d+)" target="(\d+)">.*?</relation>', sheet.xml, re.S):
+        if inter.attrs["id"] in m.groups():
+            sheet.edits.append((m.start(), m.end() - m.start(), ""))
 
 
 def text_chars(page: pdfium.PdfPage) -> list[Char]:
