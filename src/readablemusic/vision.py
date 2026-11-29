@@ -204,13 +204,25 @@ def corrections(xml: str, reading: Reading, scan: bool = False) -> tuple[dict[st
     times = [f"{t.findtext('beats')}/{t.findtext('beat-type')}" for t in root.iter("time")]
     fifths = reading.fifths if (reading.fifths != (keys[0] if keys else 0) and len(set(keys)) <= 1
                                 and -7 <= reading.fifths <= 7) else None
-    changes = [{(k, m.findtext("attributes/key/fifths")) for k, m in enumerate(part.findall("measure"))
-                if k and m.findtext("attributes/key/fifths") is not None} for part in root.findall("part")]
+    changes = [_key_changes(part) for part in root.findall("part")]
     if scan and changes and -7 <= reading.fifths <= 7 and set(keys) - {reading.fifths} and not set.intersection(*changes):
         fifths = reading.fifths
     time = reading.time if (TIME.fullmatch(reading.time) and reading.time != (times[0] if times else "")
                             and len(set(times)) <= 1) else None
     return clefs, fifths, time
+
+
+def _key_changes(part: ET.Element) -> set[tuple[int, str]]:
+    """(measure index, fifths) of each key that differs from the one in force before it in
+    the part: Audiveris writes the key again at the start of some systems, which changes
+    nothing (All My Loving: four sharps again in every part at measure 7)."""
+    out, now = set(), None
+    for k, m in enumerate(part.findall("measure")):
+        if (fifths := m.findtext("attributes/key/fifths")) is not None:
+            if k and fifths != now:
+                out.add((k, fifths))
+            now = fifths
+    return out
 
 
 def correct(musicxml: Path, reading: Reading, scan: bool = False) -> str:

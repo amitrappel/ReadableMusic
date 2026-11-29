@@ -72,6 +72,17 @@ def test_on_a_scan_a_key_that_one_part_changes_is_claudes():
     assert corrections(xml.replace(second, changed), seen, scan=True)[1] is None
 
 
+def test_on_a_scan_a_key_written_again_unchanged_is_no_change():
+    # All My Loving: Audiveris misread one part's key, and every part writes it again at a system's start.
+    second = '<measure number="2"><attributes><divisions>1</divisions>'
+    again = score(TREBLE, TENOR, key=-4).replace(second, second + "<key><fifths>-4</fifths></key>")
+    at = again.index('<part id="P2">')
+    misread = again[:at] + again[at:].replace("<fifths>-4</fifths>", "<fifths>0</fifths>", 1)
+    seen = Reading(["treble", "treble-8"], -4, "4/4", {})
+    assert corrections(misread, seen, scan=True)[1] == -4
+    assert corrections(again, seen, scan=True)[1] is None  # nothing to correct
+
+
 def test_the_score_is_read_again(tmp_path):
     path = tmp_path / "score.musicxml"
     path.write_text(score(BASS, key=0), encoding="utf-8")
