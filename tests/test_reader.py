@@ -52,6 +52,16 @@ def test_the_draft_has_one_line_per_voice():
                                   "G4+B4 2 [hamb'], A4 8 [e], A4+C5 8 [ku], F#4+A4 8 [kha], F#4+A4 8")
 
 
+def test_a_percussion_staff_is_drafted_at_the_places_of_its_notes():
+    def hit(step, octave, kind, chord=False):
+        return (f"<note>{'<chord/>' if chord else ''}<unpitched><display-step>{step}</display-step>"
+                f"<display-octave>{octave}</display-octave></unpitched><duration>{24 if kind == 'quarter' else 12}"
+                f"</duration><voice>1</voice><type>{kind}</type></note>")
+    m = ET.fromstring("<measure number='1'>" + hit("F", 4, "quarter") + hit("C", 5, "eighth") + hit("F", 4, "eighth", True)
+                      + note("C5", "eighth", 12) + "</measure>")
+    assert voices_of(m, 24) == {"1": ["F4 4", "C5+F4 8", "C5 8"]}
+
+
 def test_events_are_parsed():
     ev = parse_event("D4+G4 4t~", 24)
     assert (ev["pitches"], ev["duration"], ev["triplet"], ev["tie"]) == (["D4", "G4"], 16, True, True)

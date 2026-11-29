@@ -212,7 +212,11 @@ SCHEMA = {
 # Audiveris's reading as text
 
 def _pitch(note: ET.Element) -> str:
-    p = note.find("pitch")
+    """'F#4'; a note without a pitch, on a percussion staff, which merge_parts drops, at its
+    place on the staff (Michtav le-achi: the draft failed on it)."""
+    if (p := note.find("pitch")) is None:
+        place = note.find("unpitched")
+        return "B4" if place is None else (place.findtext("display-step") or "B") + (place.findtext("display-octave") or "4")
     alter = int(float(p.findtext("alter") or 0))
     return p.findtext("step") + {0: "", 1: "#", 2: "##", -1: "b", -2: "bb"}.get(alter, "") + p.findtext("octave")
 
@@ -259,7 +263,7 @@ def voices_of(measure: ET.Element, divisions: int, syllables: bool = False) -> d
         if el.tag != "note" or el.find("grace") is not None:
             continue
         v = el.findtext("voice") or "1"
-        if el.find("chord") is not None and voices.get(v) and el.find("pitch") is not None:
+        if el.find("chord") is not None and voices.get(v) and el.find("rest") is None:
             voices[v][-1] = voices[v][-1].replace(" ", f"+{_pitch(el)} ", 1)
             continue
         if pending:
