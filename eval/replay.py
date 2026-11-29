@@ -1,7 +1,7 @@
 """Run the pipeline again on the Audiveris results saved in work/samples, without Audiveris
 or Claude, and keep everything it writes, so that two versions of the code can be compared.
 
-Usage: uv run python -X utf8 eval/replay.py LABEL [name-substring ...]
+Usage: uv run python -X utf8 eval/replay.py LABEL [--inputs DIR] [name-substring ...]
 Writes work/replay/LABEL/<sample>/: the MusicXML (with its dates and random part ids
 evened out), the PDF, a hash of each entry of the Audiveris project as corrected, the
 corrected .mxl and the log. Then compare two runs with `diff -r work/replay/A work/replay/B`.
@@ -20,12 +20,12 @@ answers is checked; a request the code now makes differently gets none. Older ru
 without Claude, from the reading as Claude left it.
 """
 
+import argparse
 import functools
 import hashlib
 import os
 import re
 import shutil
-import sys
 import time
 import traceback
 import zipfile
@@ -113,9 +113,14 @@ def replay(saved: Path, raw: Path, dest: Path) -> None:
 
 
 def main() -> None:
-    label, wanted = sys.argv[1], sys.argv[2:]
+    parser = argparse.ArgumentParser(description="Replay the saved readings of the samples.")
+    parser.add_argument("label", help="the folder in work/replay to write to")
+    parser.add_argument("names", nargs="*", help="replay only the samples whose names hold one of these")
+    parser.add_argument("--inputs", type=Path, default=RAW, help="the folder of the inputs (default: samples/raw)")
+    args = parser.parse_args()
+    label, wanted = args.label, args.names
     print(f"readablemusic from {Path(readablemusic.__file__).parent}", flush=True)
-    raws = {p.stem: p for p in RAW.iterdir()}
+    raws = {p.stem: p for p in args.inputs.iterdir()}
     for folder in sorted(p for p in SAMPLES.iterdir() if p.is_dir()):
         saved = folder / "work"
         if not any(saved.glob("*.mxl")) or (wanted and not any(w in folder.name for w in wanted)):

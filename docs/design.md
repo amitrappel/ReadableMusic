@@ -196,14 +196,17 @@ ElementTree or as text.
 
 - `uv run pytest`: unit tests for every module, on small built scores and pages; the web
   app's tests replace recognition with a tiny score.
-- `uv run python eval/samples.py [name ...]`: the pipeline on the files in `samples/raw`
-  (not in git), into `work/samples/<name>/`, where the user reads the results. Delete a
-  sample's PDF there to run it again.
-- `uv run python eval/replay.py LABEL [name ...]`: the pipeline again on the Audiveris
-  results saved in `work/samples`, without Audiveris or Claude, into `work/replay/LABEL`.
-  Two labels compared with `diff -r` show whether a change to the code changes any output.
-  It takes each sample's reading named as its input in `samples/raw`, and never asks
-  Claude. Every run keeps Claude's answers (`work/claude/`, named for what was asked and by
+- `uv run python eval/samples.py [--inputs DIR] [name ...]`: the pipeline on the files in
+  `samples/raw` (not in git), into `work/samples/<name>/`, where the user reads the results.
+  Delete a sample's PDF there to run it again. `--inputs samples/pages-1-2` takes the first
+  two pages of each sample instead (`<sample> - pages 1-2.pdf`; a sample of one or two
+  pages as it is), the set run with Claude on 2026-11-29; the runs before are in
+  `work/samples-before-2026-11-29`.
+- `uv run python eval/replay.py LABEL [--inputs DIR] [name ...]`: the pipeline again on the
+  Audiveris results saved in `work/samples`, without Audiveris or Claude, into
+  `work/replay/LABEL`. Two labels compared with `diff -r` show whether a change to the code
+  changes any output. It takes each sample's reading named as its input in `--inputs`
+  (`samples/raw` unless given), and never asks Claude. Every run keeps Claude's answers (`work/claude/`, named for what was asked and by
   a fingerprint of the request) and Audiveris's reading before Claude changed it
   (`work/<input> - audiveris.mxl`); from those, since 2026-11-29, the steps that ask Claude
   run again with the answers kept, so the steps after them are checked too, and a request
