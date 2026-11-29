@@ -221,6 +221,9 @@ def settle(counting: list[Future] | None, mxls: list[Path], omr: Path, pages: li
         seen = [counted[k][0] for k in kept]
         log(f"Claude counted the systems of {sum(c is not None for c, _, _ in counted)} of {len(counted)} page(s) "
             f"(${cost:.3f})")
+        for n, (count, _, why) in enumerate(counted, 1):
+            if count is None:
+                log(f"Page {n} not counted: {why}")
         xmls = audiveris.sheets(omr)
         if len(xmls) != len(pages):
             return mxls

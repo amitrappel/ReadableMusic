@@ -683,7 +683,11 @@ def ask(client, image: Image.Image, text: str, log, before: dict | None = None, 
         messages += [{"role": "assistant", "content": json.dumps({k: v for k, v in before.items() if k != "cost"},
                                                                  ensure_ascii=False)},
                      {"role": "user", "content": AGAIN + "\n".join(wrong)}]
-    got, cost, stop = claude.answer(client, messages, schema, 32000, what="system again" if before else "system")
+    try:
+        got, cost, stop = claude.answer(client, messages, schema, 32000, what="system again" if before else "system")
+    except Exception as e:  # no credit, no network: this system stays as Audiveris read it, the others not
+        log(f"Claude did not read the system: {e}")
+        return None
     if got is None:
         log(f"Claude did not read a system ({stop}, ${cost:.3f})")
         return None

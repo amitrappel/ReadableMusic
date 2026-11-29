@@ -449,3 +449,31 @@ def test_on_a_notation_pdf_claude_reads_the_worst_systems_first_up_to_the_cap(tm
     asked, logged, rewritten, measures = run(0.05, answer_of((3, "C5 2"), (4, "D5 1"), (5, "E5 1")))
     assert asked == ["Measure 3", "Measure 2", "Measure 3 again"]
     assert measures == [["G4 1"], ["D5 1"], ["C5 1"], ["D5 1"], ["G4 1"]]
+
+
+def test_a_request_that_fails_loses_its_own_system_only(tmp_path, monkeypatch):
+    from readablemusic import claude, reader
+    from readablemusic.audiveris import write_mxl
+    from readablemusic.musicxml import parse
+
+    whole, half = note("G4", "whole", 96), note("G4", "half", 48)
+    part = fours(["|" + whole, "|" + half, "|" + half, half, whole], first=1)
+    mxl = tmp_path / "book.mxl"
+    write_mxl(mxl, "book.xml", "<?xml version='1.0' encoding='UTF-8'?><score-partwise><part-list><score-part id='P1'>"
+              f"<part-name>S</part-name></score-part></part-list>{ET.tostring(part, encoding='unicode')}</score-partwise>")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(reader, "page_systems", lambda omr, verses=False: [(0, 100, (0, 0, 100, 100), 0.0)] * 3)
+
+    def answer(client, messages, schema, max_tokens, what="answer"):  # system 3, asked first, fails
+        if "Draft:\nMeasure 3:" in messages[0]["content"][1]["text"]:
+            raise ConnectionError("Connection error.")
+        return answer_of((2, "D5 1")), 0.05, "end_turn"
+
+    monkeypatch.setattr(claude, "answer", answer)
+    logged = []
+    rewritten, _ = reader.read_again(mxl, tmp_path / "book.omr", lambda: [Image.new("L", (100, 100), 255)],
+                                     log=lambda m: logged.append(str(m)), printed=True)
+    _, root = parse(reader.read_mxl(mxl)[1])
+    assert "Claude did not read the system: Connection error." in logged
+    assert rewritten == {(0, 1)}
+    assert [voices_of(m, 24)["1"] for m in root.iter("measure")] == [["G4 1"], ["D5 1"], ["G4 2"], ["G4 2"], ["G4 1"]]
