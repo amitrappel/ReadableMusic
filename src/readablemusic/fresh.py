@@ -236,7 +236,8 @@ def name_staves(client, image: Image.Image, answers: list[dict], log) -> float:
     counts = ", ".join(str(len(a["staves"])) for a in answers)
     try:
         got, cost, stop = claude.answer(client, [{"role": "user", "content": [
-            claude.image_block(image, MAX_ZOOM), {"type": "text", "text": NAMING.format(counts)}]}], NAMED, 8000)
+            claude.image_block(image, MAX_ZOOM), {"type": "text", "text": NAMING.format(counts)}]}], NAMED, 8000,
+            what="staff names")
     except Exception as e:  # the names each system's reading gave stay
         log(f"Claude could not name the staves: {e}")
         return 0.0

@@ -178,7 +178,7 @@ harm: the score then stays as Audiveris read it.
 | `vision.py` | Claude's check of the first page |
 | `reader.py` | Claude's reading of each system of a scan, and of the systems of a notation program's PDF whose measures do not add up, with Audiveris's as a draft |
 | `fresh.py` | Claude's reading of each system without a draft |
-| `claude.py` | what the steps that ask Claude share: model, images, answers, cost |
+| `claude.py` | what the steps that ask Claude share: model, images, answers, cost; each answer kept for the replay |
 | `parts.py` | one part per voice; standard voice names |
 | `clefs.py` | short runs of measures in a misread clef |
 | `tidy.py` | cleaning lyrics; dropping chord symbols and long directions Audiveris read |
@@ -202,9 +202,13 @@ ElementTree or as text.
 - `uv run python eval/replay.py LABEL [name ...]`: the pipeline again on the Audiveris
   results saved in `work/samples`, without Audiveris or Claude, into `work/replay/LABEL`.
   Two labels compared with `diff -r` show whether a change to the code changes any output.
-  It takes each sample's reading named as its input in `samples/raw`. The steps that ask
-  Claude do not run, so it does not check them; where Claude read a sample, the saved
-  `.mxl` already holds what Claude changed.
+  It takes each sample's reading named as its input in `samples/raw`, and never asks
+  Claude. Every run keeps Claude's answers (`work/claude/`, named for what was asked and by
+  a fingerprint of the request) and Audiveris's reading before Claude changed it
+  (`work/<input> - audiveris.mxl`); from those, since 2026-11-29, the steps that ask Claude
+  run again with the answers kept, so the steps after them are checked too, and a request
+  the code now makes differently gets no answer, which shows. Older runs replay without
+  Claude, from the `.mxl` as Claude left it.
 - `uv run python eval/build_set.py 6` then `uv run python eval/run.py`: six Bach chorales
   from music21 with known answers, rendered as four staves, as two shared staves, and as
   bad scans; scores notes (F1) and lyrics. Last measured in round 5 (notes/lyrics: satb

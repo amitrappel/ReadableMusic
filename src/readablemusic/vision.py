@@ -136,7 +136,8 @@ def ask(page: Image.Image, omr: Path, log=print) -> Reading | None:
             images += [claude.image_block(page.crop((round(a * page.width), 0, round(b * page.width), top)))
                        for a, b in ((0, 0.6), (0.4, 1))]
         got, cost, stop = claude.answer(anthropic.Anthropic(timeout=180.0),
-                                 [{"role": "user", "content": [*images, {"type": "text", "text": PROMPT}]}], SCHEMA, 16000)
+                                 [{"role": "user", "content": [*images, {"type": "text", "text": PROMPT}]}], SCHEMA, 16000,
+                                 what="first page")
         if got is None:
             log(f"Claude did not read the page ({stop})")
             return None

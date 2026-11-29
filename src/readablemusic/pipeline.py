@@ -2,13 +2,14 @@
 
 import json
 import os
+import shutil
 from dataclasses import asdict
 from pathlib import Path
 
 import music21 as m21
 import pypdfium2 as pdfium
 
-from . import audiveris
+from . import audiveris, claude
 from .chords import add_chords, text_chords
 from .clefs import fix_clefs
 from .engrave import line_breaks
@@ -113,7 +114,15 @@ def _problems(reading: Reading | None, why: str) -> list[str]:
 def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False) -> list[Path]:
     """Recognise the pages in inputs and write one cleaned MusicXML per score Audiveris finds.
     With check, raise PoorImage instead where the pages look too poor to read well, before
-    Claude reads them."""
+    Claude reads them. Claude's answers are kept in out_dir/work/claude, for eval/replay.py."""
+    claude.record(out_dir / "work" / "claude")
+    try:
+        return _transcribe(inputs, out_dir, log, check)
+    finally:
+        claude.record(None)
+
+
+def _transcribe(inputs: list[Path], out_dir: Path, log, check: bool) -> list[Path]:
     if check and (found := uploaded_interline(inputs)) and found < MIN_INTERLINE:
         raise PoorImage([f"The staff lines are only {found:.0f} pixels apart in the image, too few for the notes."],
                         None)
@@ -192,6 +201,8 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
                     log(f"Added {slurs} slur(s) from the PDF drawing and removed {not_slurs} mark(s) read as slurs")
             except audiveris.AudiverisError as e:
                 log(f"Keeping Audiveris's first reading; re-export failed: {e}")
+    # The steps below change Audiveris's reading in place; eval/replay.py starts again from this copy.
+    shutil.copy(mxls[0], mxls[0].with_name(f"{mxls[0].stem} - audiveris.mxl"))
     # Claude checks the first system's clefs, key and time, and reads credits better than OCR.
     reading = _kept(work, inputs) or (ask(first_page, work / f"{inputs[0].stem}.omr", log) if first_page else None)
     if reading and reading.legibility != "clear":

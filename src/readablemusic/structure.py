@@ -90,7 +90,7 @@ def start(pages: list[Image.Image]) -> list[Future] | None:
 def _count(client, block: dict) -> tuple[Count | None, float, str]:
     try:
         got, cost, stop = claude.answer(client, [{"role": "user", "content": [block, {"type": "text", "text": PROMPT}]}],
-                                        SCHEMA, 8000)
+                                        SCHEMA, 8000, what="count")
     except Exception as e:
         return None, 0.0, str(e)
     if got is None:

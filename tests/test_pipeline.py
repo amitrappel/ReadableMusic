@@ -1,7 +1,8 @@
+import music21 as m21
 import pytest
 from PIL import Image, ImageDraw
 
-from readablemusic import pipeline
+from readablemusic import claude, pipeline
 from readablemusic.pipeline import PoorImage, _keep, _kept, _problems, transcribe
 from readablemusic.vision import Reading
 
@@ -22,6 +23,30 @@ def test_an_image_with_too_few_pixels_is_stopped_before_audiveris(tmp_path, monk
     with pytest.raises(PoorImage, match="5 pixels apart") as stop:
         transcribe([tmp_path / "small.png"], tmp_path, check=True)
     assert stop.value.cost is None
+
+
+def test_audiveris_reading_is_kept_as_it_was_before_claude_changes_it(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    staves(tmp_path / "page.png", 24)
+
+    def audiveris(image, out_dir):
+        mxl = out_dir / f"{image.stem}.mxl"
+        m21.stream.Score([m21.stream.Part([m21.stream.Measure([m21.note.Note("C4", quarterLength=4)])])]).write("mxl", mxl)
+        return [mxl]
+
+    seen = {}
+
+    def read_again(mxl, omr, load_sheets, log, **kwargs):  # where Claude would change the reading
+        seen["kept"] = (mxl.parent / f"{mxl.stem} - audiveris.mxl").read_bytes() == mxl.read_bytes()
+        seen["answers"] = claude.RECORD
+        return set(), []
+
+    monkeypatch.setattr(pipeline.audiveris, "transcribe", audiveris)
+    monkeypatch.setattr(pipeline, "read_scan_text", lambda pages, bands: [])
+    monkeypatch.setattr(pipeline, "read_again", read_again)
+    transcribe([tmp_path / "page.png"], tmp_path / "out", log=lambda m: None)
+    assert seen == {"kept": True, "answers": tmp_path / "out" / "work" / "claude"}
+    assert claude.RECORD is None  # the answers of the next run go to its own folder
 
 
 def test_a_scan_is_poor_where_audiveris_reads_little_or_claude_little():

@@ -12,8 +12,15 @@ first on the path for one of the runs:
     PYTHONPATH=../before/src uv run python -X utf8 eval/replay.py before
 Audiveris is replaced by the saved project and export, and the export after the PDF's
 corrections returns the saved .mxl, so those corrections show in the project's hashes only.
+
+Claude is never asked. Where a run kept Claude's answers (work/claude, since 2026-11-29)
+and Audiveris's reading before Claude changed it (<input> - audiveris.mxl), the steps that
+ask Claude run again from that reading and get the kept answers, so every step after the
+answers is checked; a request the code now makes differently gets none. Older runs replay
+without Claude, from the reading as Claude left it.
 """
 
+import functools
 import hashlib
 import os
 import re
@@ -33,9 +40,11 @@ import reportlab.rl_config  # noqa: E402
 reportlab.rl_config.invariant = 1  # PDFs without dates or random ids
 
 import readablemusic  # noqa: E402
-from readablemusic import audiveris  # noqa: E402
+from readablemusic import audiveris, claude  # noqa: E402
 from readablemusic.engrave import to_pdf  # noqa: E402
 from readablemusic.pipeline import transcribe  # noqa: E402
+
+ASK = claude.answer  # asks Claude: never called here, where no key is set
 
 SAMPLES = ROOT / "work" / "samples"
 RAW = ROOT / "samples" / "raw"
@@ -58,12 +67,23 @@ def hashes(omr: Path) -> str:
 
 def replay(saved: Path, raw: Path, dest: Path) -> None:
     stem = raw.stem
+    # Claude's steps change Audiveris's reading in place: a run that kept Claude's answers
+    # also kept the reading as Audiveris left it, and the steps run again from there.
+    answers, audiveris_read = saved / "claude", saved / f"{stem} - audiveris.mxl"
+    asks = answers.is_dir() and audiveris_read.is_file() and hasattr(claude, "recorded")
+    first = audiveris_read if asks else saved / f"{stem}.mxl"
+    if asks:
+        os.environ["ANTHROPIC_API_KEY"] = "replay"  # never sent: every answer is a kept one
+        claude.answer = functools.partial(claude.recorded, answers)
+    else:
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+        claude.answer = ASK
 
     def saved_transcribe(image: Path, out_dir: Path) -> list[Path]:
         out_dir.mkdir(parents=True, exist_ok=True)
         mxl, omr = out_dir / f"{image.stem}.mxl", out_dir / f"{image.stem}.omr"
         shutil.copy(saved / f"{stem}.omr", omr)
-        shutil.copy(saved / f"{stem}.mxl", mxl)
+        shutil.copy(first, mxl)
         audiveris.header_clefs(mxl, omr)
         return [mxl]
 
@@ -82,7 +102,7 @@ def replay(saved: Path, raw: Path, dest: Path) -> None:
             shutil.copy(xml.with_suffix(".pdf"), dest / xml.with_suffix(".pdf").name)
         for omr in (RUN / "work").glob("*.omr"):
             (dest / "omr-entries.txt").write_text(hashes(omr), encoding="utf-8")
-        for mxl in (RUN / "work").glob("*.mxl"):  # read here, as the code compared may have no reader
+        if (mxl := RUN / "work" / f"{stem}.mxl").is_file():  # read here, as the code compared may have no reader
             with zipfile.ZipFile(mxl) as z:
                 name = next(n for n in z.namelist() if n.endswith(".xml") and not n.startswith("META-INF"))
                 (dest / "work-mxl.xml").write_bytes(z.read(name))
