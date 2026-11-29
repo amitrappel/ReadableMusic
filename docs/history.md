@@ -1201,8 +1201,32 @@ printed under its staff that the output had lacked.
 | נועדת לי, ניגע אל החלום | 181, 151 | syllables here and there, in Latin letters and in Hebrew |
 | You Will Be Found, Radioactive, Mamma Mia, Somethin' Stupid | 144, 99, 8, 4 | scat syllables and words |
 
+### Slurs
+
+The owner then reported that slurs were still missing (Irish Blessing, bar 12). Audiveris
+had read all four of that bar's slurs, and those of bars 8–9 and 18; `merge_parts` kept
+slurs only for Claude's reading of a whole scan, and had dropped Audiveris's on notation
+PDFs since phase 1 because nobody had checked them.
+
+- Checked against the PDFs' drawing (flat filled curves) on the 12 notation PDFs: most of
+  Audiveris's slurs lie on a curve; those on none were lyric hyphens (ניגע אל החלום),
+  beam fragments in a percussion staff (Michtav le-achi) and other small marks. The curves
+  with no slur or tie were mostly ties at system breaks or to notes Audiveris did not read.
+- `pdf._fix_slurs` (in `fix_symbols`): on a page that draws curves, a curve from one chord
+  of a staff to another that no slur or tie lies on becomes a slur, and a slur of
+  Audiveris's on no curve at all is removed: 7 added and 24 removed on the saved readings.
+  A page without curves (Irish Blessing) keeps Audiveris's slurs.
+- `merge_parts` keeps slurs and hairpins on notation PDFs, and a copied slur keeps its
+  side of the notes: Irish Blessing's slur over the top voice in bar 8 had come out under
+  the lower one.
+
+2 new unit tests (149 in all): a curve over three notes made a slur and a mark on no curve
+removed; a slur keeping its side.
+
 ### Still open
 
+- Irish Blessing bar 20: the long slur is read only at its end, and the tenor's whole
+  note is missing.
 - Words printed above a staff for its upper voice (Irish Blessing bar 20) are read as a
   direction and dropped.
 - A word the PDF prints without a hyphen stays two words ("oth er"), and words it prints

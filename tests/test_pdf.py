@@ -172,7 +172,7 @@ def fix_symbols_of(tmp_path, sheet):
 
 def test_missing_accidental_and_tie_are_added(tmp_path):
     fixed, sheet = fix_symbols_of(tmp_path, SYMBOLS.format(alter="", relation=""))
-    assert fixed == (1, 1)
+    assert fixed == (1, 1, 0, 0)
     assert re.search(r'<alter pitch="2" shape="SHARP" [^>]*staff="1" id="21">', sheet)
     assert re.search(r'<relation source="21" target="10">\s*<alter-head', sheet)
     assert re.search(r'<slur above="true" tie="true" [^>]*id="22">', sheet)
@@ -183,7 +183,7 @@ def test_missing_accidental_and_tie_are_added(tmp_path):
 
 def test_misread_accidental_is_corrected(tmp_path):
     fixed, sheet = fix_symbols_of(tmp_path, SYMBOLS.format(alter=FLAT, relation=FLAT_HEAD))
-    assert fixed == (1, 1)
+    assert fixed == (1, 1, 0, 0)
     assert 'shape="SHARP" staff="1" id="13"' in sheet and 'shape="FLAT"' not in sheet
 
 
@@ -218,7 +218,7 @@ def test_tie_across_a_page_break_is_added_in_halves(tmp_path):
         z.writestr("sheet#1/sheet#1.xml", head + system(1, 1, 10, 300) + "</page></sheet>")
         z.writestr("sheet#2/sheet#2.xml", head + system(1, 1, 10, 60) + "</page></sheet>")
 
-    assert fix_symbols(omr, pdf) == (0, 1)
+    assert fix_symbols(omr, pdf) == (0, 1, 0, 0)
     with zipfile.ZipFile(omr) as z:
         first, second = (z.read(f"sheet#{n}/sheet#{n}.xml").decode() for n in (1, 2))
     assert re.search(r'<relation source="21" target="10">\s*<slur-head side="LEFT"', first)
@@ -237,7 +237,7 @@ def test_tie_across_a_system_break_is_linked(tmp_path):
     with zipfile.ZipFile(omr, "w") as z:
         z.writestr("sheet#1/sheet#1.xml", sheet)
 
-    assert fix_symbols(omr, pdf) == (0, 1)
+    assert fix_symbols(omr, pdf) == (0, 1, 0, 0)
     with zipfile.ZipFile(omr) as z:
         sheet = z.read("sheet#1/sheet#1.xml").decode()
     assert re.search(r'<slur [^>]*right-extension="22"[^>]*id="21"', sheet)
@@ -249,3 +249,42 @@ def test_a_hebrew_word_keeps_its_letters_in_text_order():
     chars = [Char(x, x + 6, 50, 12, c) for x, c in [(50, "ש"), (44, "ל"), (36, "-"), (26, "ו"), (20, "ם")]]
     assert [("".join(ch.c for ch in chs), syllabic) for chs, syllabic in _text_lines(chars)[0]] == [
         ("ום", "END"), ("של", "BEGIN")]
+
+
+# Slurs: three chords of one note each on staff 1, and a slur Audiveris read where the PDF
+# draws none.
+SLURS = """<sheet last-persistent-id="40"><picture width="400" height="200"/><scale><interline main="20"/></scale>
+<page><system><sig><inters>
+<head pitch="2" shape="NOTEHEAD_BLACK" staff="1" id="10"><bounds x="100" y="100" w="16" h="14"/></head>
+<head pitch="0" shape="NOTEHEAD_BLACK" staff="1" id="11"><bounds x="200" y="110" w="16" h="14"/></head>
+<head pitch="4" shape="NOTEHEAD_BLACK" staff="1" id="12"><bounds x="300" y="100" w="16" h="14"/></head>
+<head-chord staff="1" id="20"><bounds x="100" y="100" w="16" h="14"/></head-chord>
+<head-chord staff="1" id="21"><bounds x="200" y="110" w="16" h="14"/></head-chord>
+<head-chord staff="1" id="22"><bounds x="300" y="100" w="16" h="14"/></head-chord>
+<slur above="false" shape="SLUR_BELOW" id="30"><bounds x="200" y="150" w="60" h="10"/></slur>
+</inters><relations>
+<relation source="20" target="10"><containment/></relation>
+<relation source="21" target="11"><containment/></relation>
+<relation source="22" target="12"><containment/></relation>
+<relation source="30" target="11"><slur-head side="LEFT" grade="1"/></relation>
+</relations></sig></system></page></sheet>"""
+
+
+def test_a_curve_over_notes_becomes_a_slur_and_a_slur_on_no_curve_goes(tmp_path):
+    pdf, omr = tmp_path / "score.pdf", tmp_path / "score.omr"
+    c = canvas.Canvas(str(pdf), pagesize=(200, 100))
+    p = c.beginPath()  # from above head 10 to above head 12, arching upwards
+    p.moveTo(54, 55)
+    p.curveTo(80, 60, 128, 60, 154, 55)
+    p.curveTo(128, 59, 80, 59, 54, 55)
+    c.drawPath(p, fill=1, stroke=0)
+    c.save()
+    with zipfile.ZipFile(omr, "w") as z:
+        z.writestr("sheet#1/sheet#1.xml", SLURS)
+    assert fix_symbols(omr, pdf) == (0, 0, 1, 1)
+    with zipfile.ZipFile(omr) as z:
+        sheet = z.read("sheet#1/sheet#1.xml").decode()
+    assert re.search(r'<slur above="true" shape="SLUR_ABOVE" [^>]*id="41">', sheet)
+    assert re.search(r'<relation source="41" target="10">\s*<slur-head side="LEFT"', sheet)
+    assert re.search(r'<relation source="41" target="12">\s*<slur-head side="RIGHT"', sheet)
+    assert 'id="30"' not in sheet and 'source="30"' not in sheet

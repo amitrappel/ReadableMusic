@@ -72,7 +72,8 @@ Decisions by the project owner:
    replaces the OCR'd lyrics and words, with whole words, and adds as lyrics the words
    under a staff that Audiveris did not detect at all, each on the chord above it;
    music-font characters correct or add accidentals; flat curves add ties, also across
-   system and page breaks. Audiveris then exports the corrected project again.
+   system and page breaks, and slurs, and a slur of Audiveris's on no curve is removed.
+   Audiveris then exports the corrected project again.
 7. **Claude checks the first page** (`vision.py`, with a key). It reads the first system's
    clefs, the key and time signatures, the credits and footnotes, whether the words are
    printed above the systems as lines of verse, and how legible the page is. Where it
@@ -292,6 +293,10 @@ Lessons from the rounds (newest last):
   added to Michtav le-achi and items like "k", "li" and "pr" in Hurricane looked like
   garbage; drawn as boxes on the pages they were the vocal percussion and the PDF's own
   syllables, all printed and all missing from the output.
+- **What was dropped because unchecked is worth checking** (round 12). Audiveris's slurs on
+  notation PDFs had been dropped since phase 1, not because they were wrong but because
+  nobody had compared them with the originals; compared with the PDFs' curves, most were
+  right, and the curves told which were not.
 
 ## How work is done
 

@@ -24,6 +24,10 @@ again (see audiveris.export). Sheet n of the project must be page n of the PDF.
   are paired by part and pitch. Fonts: Finale's Maestro and the fonts that copy its layout
   (notehead 'œ', sharp '#'), and SMuFL fonts (Leland, Bravura, Finale Maestro). MuseScore 2
   and LilyPond fonts are not read.
+- Slurs (fix_symbols): on a page that draws its ties and slurs as curves, a flat curve that
+  no slur or tie of Audiveris lies on, from one chord of a staff to another, becomes a
+  slur; a slur of Audiveris's that lies on no curve at all (a mark read as a slur) is
+  removed. A page that draws none (Irish Blessing) keeps Audiveris's slurs.
 """
 
 import ctypes
@@ -65,6 +69,9 @@ TIE_REACH = 1.5  # from the end of a tie to its notehead
 TIE_WIDTH = 0.8  # least width of a tie
 STAFF_END = 2.0  # from the end of half a tie to the end of its staff
 FLAT = 0.5  # a tie's height is at most this share of its width
+SLUR_REACH = 2.0  # from the end of a slur to the box of its chord (the head, or the stem's end)
+ON_CURVE = 1.5  # from the ends of a slur's box to the ends of the curve it lies on
+TALL = 2.0  # a curve higher than this many times its width is no slur (a brace)
 LYRICS_BELOW = 10  # the farthest a lyric line lies below the last staff of its system
 LETTER_HEIGHT = 0.65  # of a text line's font height: the box of a word's letters
 SYLLABIC = {(False, False): "SINGLE", (False, True): "BEGIN", (True, True): "MIDDLE", (True, False): "END"}
@@ -474,8 +481,9 @@ def accidentals(page: pdfium.PdfPage) -> list[Glyph]:
     return glyphs
 
 
-def curves(page: pdfium.PdfPage) -> list[Curve]:
-    """The flat filled curves on the page, which notation programs draw ties and slurs with."""
+def curves(page: pdfium.PdfPage, flat: float = FLAT) -> list[Curve]:
+    """The flat filled curves on the page, which notation programs draw ties and slurs with:
+    their height at most flat times their width."""
     height = page.get_height()
     found = []
     for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_PATH], max_depth=4):
@@ -495,7 +503,7 @@ def curves(page: pdfium.PdfPage) -> list[Curve]:
         left, right = min(points), max(points)
         xs, ys = [p[0] for p in points], [p[1] for p in points]
         ends = (left[1] + right[1]) / 2
-        if max(ys) - min(ys) <= FLAT * (max(xs) - min(xs)):
+        if max(ys) - min(ys) <= flat * (max(xs) - min(xs)):
             found.append(Curve(left, right, above=ends - min(ys) > max(ys) - ends))
     return found
 
@@ -592,12 +600,14 @@ def _fix_accidentals(sheet: _Sheet, glyphs: list[Glyph], k: float, interline: fl
     return fixed
 
 
-def _slur(x1: float, y1: float, x2: float, y2: float, above: bool, interline: float, extra: str = "") -> str:
+def _slur(x1: float, y1: float, x2: float, y2: float, above: bool, interline: float, extra: str = "",
+          tie: bool = True) -> str:
     x1, y1, x2, y2 = round(x1), round(y1), round(x2), round(y2)
     bend = -interline if above else interline
     top, bottom = min(y1, y2, y1 + bend), max(y1, y2, y1 + bend)
     shape = "SLUR_ABOVE" if above else "SLUR_BELOW"
-    return (f'<slur above="{str(above).lower()}" tie="true"{extra} shape="{shape}" grade="0.9" id="{{id}}">\n'
+    kind = ' tie="true"' if tie else ""
+    return (f'<slur above="{str(above).lower()}"{kind}{extra} shape="{shape}" grade="0.9" id="{{id}}">\n'
             f'            <bounds x="{x1}" y="{top}" w="{x2 - x1}" h="{bottom - top}"/>\n'
             f'            <curve x1="{x1}" y1="{y1}" ctrlx1="{x1 + (x2 - x1) / 4:.1f}" ctrly1="{y1 + bend:.1f}" '
             f'ctrlx2="{x2 - (x2 - x1) / 4:.1f}" ctrly2="{y2 + bend:.1f}" x2="{x2}" y2="{y2}"/>\n'
@@ -696,16 +706,75 @@ def _join_halves(sheets: dict[int, _Sheet], halves: list[Half], interlines: dict
     return joined
 
 
-def fix_symbols(omr: Path, pdf_path: Path) -> tuple[int, int]:
-    """Add or correct accidentals and add ties in omr from the PDF's drawing; return how
-    many of each. Sheet n of the project must be page n of the PDF."""
+def _fix_slurs(sheet: _Sheet, flat: list[Curve], every: list[Curve], k: float, interline: float) -> tuple[int, int]:
+    """On a page that draws curves (flat: those as flat as ties; every: all but the tall),
+    add a slur for each flat curve from one chord of a staff to another that no slur or tie
+    of Audiveris lies on, and remove Audiveris's slurs that lie on no curve; return how many
+    were added and removed. Ties added from the drawing are in the sheet already."""
+    if not flat:
+        return 0, 0
+
+    def ends(cs: list[Curve]) -> list[tuple[tuple[float, float], tuple[float, float], bool]]:
+        return [((c.left[0] / k, c.left[1] / k), (c.right[0] / k, c.right[1] / k), c.above) for c in cs]
+
+    def lies_on(s: Inter, left: tuple[float, float], right: tuple[float, float]) -> bool:
+        r = ON_CURVE * interline
+        return (abs(left[0] - s.x) <= r and abs(right[0] - s.x - s.w) <= r
+                and all(s.y - r <= y <= s.y + s.h + r for y in (left[1], right[1])))
+
+    slurs = _inters(sheet.xml, "slur")
+    removed = 0
+    for s in slurs:
+        if s.attrs.get("tie") != "true" and not any(lies_on(s, a, b) for a, b, _ in ends(every)):
+            _remove(sheet, s)  # a mark read as a slur
+            removed += 1
+    heads = {h.attrs["id"]: h for h in _inters(sheet.xml, "head")}
+    held: dict[str, list[Inter]] = defaultdict(list)  # chord id -> its heads
+    for source, target, kind, _ in RELATION.findall(sheet.xml):
+        if kind == "containment" and target in heads:
+            held[source].append(heads[target])
+    chords = [c for c in _inters(sheet.xml, "head-chord") if held[c.attrs["id"]]]
+    added = 0
+    for left, right, above in ends(flat):
+        if right[0] - left[0] < TIE_WIDTH * interline or any(lies_on(s, left, right) for s in slurs):
+            continue
+        a, b = _chord_at(chords, left, above, interline), _chord_at(chords, right, above, interline)
+        if not a or not b or a is b or a.attrs.get("staff") != b.attrs.get("staff"):
+            continue  # half a slur at a system break, or not between notes
+        ha = min(held[a.attrs["id"]], key=lambda h: abs(h.cy - left[1]))
+        hb = min(held[b.attrs["id"]], key=lambda h: abs(h.cy - right[1]))
+        sheet.add(ha, _slur(*left, *right, above, interline, tie=False),
+                  [("{id}", ha.attrs["id"], '<slur-head side="LEFT" grade="0.9"/>'),
+                   ("{id}", hb.attrs["id"], '<slur-head side="RIGHT" grade="0.9"/>')])
+        added += 1
+    return added, removed
+
+
+def _chord_at(chords: list[Inter], point: tuple[float, float], above: bool, interline: float) -> Inter | None:
+    """The chord the end of a slur at point leaves from or arrives at: the nearest whose box
+    (heads and stem) is within SLUR_REACH, the slur's end not on the far side of it."""
+    x, y = point
+    near = []
+    for c in chords:
+        if (above and y > c.y + c.h) or (not above and y < c.y):
+            continue
+        far = max(0.0, c.x - x, x - c.x - c.w) + max(0.0, c.y - y, y - c.y - c.h)
+        if far <= SLUR_REACH * interline:
+            near.append((far, c))
+    return min(near, key=lambda fc: fc[0])[1] if near else None
+
+
+def fix_symbols(omr: Path, pdf_path: Path) -> tuple[int, int, int, int]:
+    """Add or correct accidentals, add ties and slurs, and remove marks read as slurs in omr
+    from the PDF's drawing; return how many accidentals, ties, slurs added and slurs
+    removed. Sheet n of the project must be page n of the PDF."""
     pdf = pdfium.PdfDocument(pdf_path)
     entries = read_project(omr)
     sheets: dict[int, _Sheet] = {}
     where: dict[int, int] = {}  # sheet number -> entry
     interlines: dict[int, float] = {}
     halves: list[Half] = []
-    fixed_accidentals = fixed_ties = 0
+    fixed_accidentals = fixed_ties = slurs_added = slurs_removed = 0
     for e, (info, data) in enumerate(entries):
         if (n := sheet_number(info.filename)) is None or n > len(pdf):
             continue
@@ -724,7 +793,12 @@ def fix_symbols(omr: Path, pdf_path: Path) -> tuple[int, int]:
         sheets[n], where[n], interlines[n] = sheet, e, int(interline.group(1))
     fixed_ties += _join_halves(sheets, halves, interlines)
     for n, sheet in sheets.items():
+        page, width = pdf[n - 1], PICTURE.search(sheet.xml)
+        sheet = _Sheet(sheet.result())  # with the ties added
+        added, removed = _fix_slurs(sheet, curves(page), curves(page, flat=TALL), page.get_width() / int(width.group(1)),
+                                    interlines[n])
+        slurs_added, slurs_removed = slurs_added + added, slurs_removed + removed
         entries[where[n]] = (entries[where[n]][0], sheet.result().encode("utf-8"))
-    if fixed_accidentals or fixed_ties:
+    if fixed_accidentals or fixed_ties or slurs_added or slurs_removed:
         write_project(omr, entries)
-    return fixed_accidentals, fixed_ties
+    return fixed_accidentals, fixed_ties, slurs_added, slurs_removed

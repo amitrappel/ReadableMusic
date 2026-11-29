@@ -37,13 +37,20 @@ Where an item names a sample, it was seen there.
 - **Music fonts not read:** MuseScore 2 (`MScore-20`, Somethin' Stupid) and LilyPond
   (`Emmentaler`, Fair Phyllis) use codes of their own for accidentals, and Ave verum
   corpus draws every symbol as a path. Their ties are read.
-- **Slurs** are not added from the drawing, only ties, and `merge_parts` drops
-  Audiveris's own slurs and hairpins on these PDFs (never checked against the originals).
+- **Slurs** (since 2026-11-29 kept on these PDFs, with hairpins): a slur half at a system
+  break is not added from the drawing, and a slur to a note Audiveris did not read is lost
+  with it. A page that does not draw its slurs as flat filled curves (Irish Blessing) keeps
+  Audiveris's slurs unchecked. On scans Audiveris's slurs are still dropped, unless Claude
+  reads every system.
 - **Fair Phyllis** (round 10, read by the user up to bar 9): its bars of three quarters (33–34 and 36–41,
   marked by a lone "3") are read under 2/2, Audiveris not reading the "3"; Audiveris
   misreads the rhythms of bars 9, 12–14, 23–24 and 30–31. Since round 11 Claude rereads
   those systems, but the cap of 20 cents covers about two of its five (page 1: bars 12–14
   right, bar 9 left at the cap before the spending order was changed).
+- **Irish Blessing, bar 20 (printed):** the tenor's whole note F over the lead's eighths
+  is missing (the measure still adds up, so Claude does not read it), and the long slur
+  from the first eighth to bar 21 is read only at its end, from the last eighth; this PDF
+  draws no curves to correct it from.
 - **Words printed above a staff for its upper voice** (Irish Blessing, bar 20: "Hold you
   in the palm of His hand.", the tenor's words for its eighths) are read by Audiveris as a
   direction, which `tidy.py` drops as longer than four words. The words under that staff,

@@ -173,13 +173,13 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
             first_page = None  # Audiveris's first sheet is another page
     # A staff or barline Audiveris missed is mended in its reading, where a change to the page helps.
     mxls = settle(counting, mxls, work / f"{inputs[0].stem}.omr", pages, kept, interline, log)
-    # The real lyrics, words, accidentals and ties are in the PDF's text and drawing;
+    # The real lyrics, words, accidentals, ties and slurs are in the PDF's text and drawing;
     # sheet n must be page n.
     if text_pdf and len(pages) == len(support):
         omr = work / f"{source.stem}.omr"
         fixed, added = fix_text(omr, source)
-        accidentals, ties = fix_symbols(omr, source)
-        if fixed or added or accidentals or ties:
+        accidentals, ties, slurs, not_slurs = fix_symbols(omr, source)
+        if fixed or added or accidentals or ties or slurs or not_slurs:
             log(Step("Taking the words and accidentals from the PDF", "This PDF holds its words and symbols as such, "
                      "which are surer than recognition's reading of them."))
             try:
@@ -188,6 +188,8 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
                 if added:
                     log(f"Added {added} lyric syllable(s) from the PDF text that recognition missed")
                 log(f"Corrected {accidentals} accidental(s) and added {ties} tie(s) from the PDF drawing")
+                if slurs or not_slurs:
+                    log(f"Added {slurs} slur(s) from the PDF drawing and removed {not_slurs} mark(s) read as slurs")
             except audiveris.AudiverisError as e:
                 log(f"Keeping Audiveris's first reading; re-export failed: {e}")
     # Claude checks the first system's clefs, key and time, and reads credits better than OCR.
@@ -240,7 +242,8 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
             beam(raw, rewritten)
         # Only the first score is known to start on the first page.
         places = measure_places(raw, interline) if n == 0 and len(pages) == len(support) else []
-        score = merge_parts(drop_stray_lines(raw), slurs=n == 0 and whole)
+        # Slurs and hairpins: Claude's on a scan it read whole, Audiveris's on a notation program's PDF.
+        score = merge_parts(drop_stray_lines(raw), slurs=(n == 0 and whole) or not scanned)
         if (clefs := fix_clefs(score, move=not whole)):
             log(f"{'Gave' if whole else 'Reread'} {clefs} stretch(es) of music the clef of the rest of their part")
         footnotes = standardize_names(score, stacked)

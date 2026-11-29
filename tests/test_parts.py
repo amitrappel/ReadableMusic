@@ -211,6 +211,18 @@ def test_hairpins_are_kept_with_the_slurs():
     assert wedges(merge_parts(score())) == []
 
 
+def test_a_slur_keeps_its_side_of_the_notes():
+    # Irish Blessing, bar 8: the slur over the top voice came out under the lower one.
+    notes = [m21.chord.Chord(["G3", "F4"], quarterLength=4), m21.note.Note("E4", quarterLength=4)]
+    part = m21.stream.Part([m21.stream.Measure([notes[0]]), m21.stream.Measure([notes[1]])])
+    part.partName = "T."
+    slur = m21.spanner.Slur(notes)
+    slur.placement = "above"
+    part.insert(0, slur)
+    merged = merge_parts(m21.stream.Score([part]), slurs=True)
+    assert [s.placement for s in merged.recurse().getElementsByClass(m21.spanner.Slur)] == ["above"]
+
+
 def test_endings_over_the_top_staff_only_are_kept_where_they_pair_with_a_repeat():
     # Fair Phyllis, bars 7 and 8: the endings are printed, and read, over the soprano only.
     def part(name, brackets=()):
