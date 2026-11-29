@@ -6,16 +6,30 @@ Where an item names a sample, it was seen there.
 
 ## Recognition (Audiveris)
 
-- **Barlines missed** shift every later measure. On a scan read by Claude, a measure that
-  adds up to two bars is split again; on a notation program's PDF, and without Claude,
-  nothing mends it (BWV 10.7 degraded scan: 21 measures for 22, 64% of notes right).
-- **Barlines drawn between the staves only** (Renaissance style): Audiveris finds 12 of
-  about 40 measures of Fair Phyllis.
+- **Barlines missed** shift every later measure. Where Claude reads the system, a measure
+  that adds up to two bars is split again (on a notation program's PDF since round 11, as
+  far as the cap allows); without Claude nothing mends it (BWV 10.7 degraded scan: 21
+  measures for 22, 64% of notes right). There
+  Audiveris did find the barline, but missed the time signature and put the barline inside
+  a merged measure, dropping its notes; Claude's count shows it in the log (round 10), and
+  reading the page again would not help.
+- **Barlines drawn between the staves only** (Renaissance style): without a key, Audiveris
+  finds 14 of the 43 measures of Fair Phyllis; with one, Claude's count has them drawn
+  through the staves and all 43 are found (round 10).
+- **A second reading** (round 10) reads the whole book again, about a minute a page, where
+  only the pages changed need it; and it knows two changes only (firmer staff lines,
+  barlines drawn through the staves). Staff lines on grey paper are not firmed.
 - **Two-note chords on one staff** sometimes lose a note (phase 0; not measured since).
 - **Hebrew lyrics** are read with the English OCR model, which splits them wrongly; on a
   notation program's PDF the text layer mends the letters but not the split.
 - **Syllables Audiveris did not detect** at all stay missing, though the PDF's text has
   them (Fly Me to the Moon, alto bar 15: `me`).
+- **Augmentation dots in pictures of about 100 DPI:** without Claude's reading, 14 of the
+  bass's dotted halves in Agni Parthene lose their dot.
+- **Words printed between the systems** (Agni Parthene: four lines of verses above each
+  system): without Claude's reading, Audiveris drops them, and reads their letters, commas
+  and accents just above the staff as staccato dots, a mordent, *p* and *pp*. OCR reads
+  only the text above the first staff and below the last.
 
 ## A notation program's PDF
 
@@ -24,6 +38,19 @@ Where an item names a sample, it was seen there.
   corpus draws every symbol as a path. Their ties are read.
 - **Slurs** are not added from the drawing, only ties, and `merge_parts` drops
   Audiveris's own slurs and hairpins on these PDFs (never checked against the originals).
+- **Fair Phyllis** (round 10, read by the user up to bar 9): its bars of three quarters (33–34 and 36–41,
+  marked by a lone "3") are read under 2/2, Audiveris not reading the "3"; Audiveris
+  misreads the rhythms of bars 9, 12–14, 23–24 and 30–31. Since round 11 Claude rereads
+  those systems, but the cap of 20 cents covers about two of its five (page 1: bars 12–14
+  right, bar 9 left at the cap before the spending order was changed).
+- **Irish Blessing's last system has no words under the tenor and lead staff** ("hand. May
+  God hold you in the palm of His hand.", printed bars 17–20), before round 11 too; the
+  bass's words there are kept. Seen in round 11, not yet looked into.
+- **A pickup printed as bar 1** (Irish Blessing) is numbered 0 like any pickup, so every
+  bar number is one less than printed.
+- **The PDF's words can come out garbled:** Fair Phyllis's bass, bar 13, sang "teraf" for
+  "af-ter" after the PDF's text replaced Audiveris's syllables (round 11; Claude's reading
+  mended it there only).
 - **Lyric coverage** was below 75% of the letters on Michtav le-achi, ניגע אל החלום and
   Hurricane in round 5 and has not been measured since round 6 took whole words from the
   text layer.
@@ -38,6 +65,11 @@ Where an item names a sample, it was seen there.
 - **`01 - אתה הצבת`:** bars 10 and 12 have E flat for the first D of their sixteenths;
   bar 9's fermata belongs to the "(Finis 𝄐)" under it but goes to the system above;
   "Kanon" above the first staff is missing.
+- **Verses above the systems** (round 9): Claude reads one system at a time, so a line
+  that starts on a pickup at the end of the system above starts a note late; the
+  syllables are its guess. Only `reader.py` reads verses, not `fresh.py`.
+- **Lines firmed in enlarged pictures** (round 9) change Siyahamba's input too (118 DPI,
+  enlarged 3 times); it has not been run since.
 - **Part names on scans read through a draft** (`reader.py`): the first-page check asks
   Claude for each staff's label but does not use it, so unnamed parts are named from their
   clef and range.

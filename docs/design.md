@@ -20,7 +20,9 @@ Decisions by the project owner:
 - **Text:** English lyrics first, Hebrew script too; no niqqud (vowel points are dropped).
   Credits are always looked for on the page and carried into the output. Chord symbols
   (G, D7 above the staff) are kept: from the PDF text on notation-software PDFs, from
-  Claude on scans.
+  Claude on scans. Words printed above the systems as lines of verse, one line for each
+  verse, as some hymn sheets print them, go under the melody's notes as verses 1, 2, ...
+  (2026-11-16); Claude places the syllables, which may need correcting.
 - **Correction** happens in the browser, without installing anything; reading lyrics can
   be rough ("quick and dirty") because the correction step follows.
 - **Free and open:** the code is public on GitHub under AGPL-3.0 (Audiveris's license),
@@ -35,7 +37,12 @@ Decisions by the project owner:
    24 pixels between staff lines, the spacing Audiveris reads best (20 to 30). Images are
    turned upright by their EXIF tag and scaled to the same spacing, one scale for all pages,
    taken from the page with the most staff evidence. Pages stay under Audiveris's
-   20-megapixel limit.
+   20-megapixel limit. A picture enlarged twice or more (a screenshot pasted into a
+   document, a scan at about 100 DPI) has its thin lines firmed (`firm_lines`): a line that
+   fell between two rows of pixels comes out pale and twice as thick, and Audiveris drops a
+   staff with such a line. Each short run of ink across a line (staff lines, ledger lines and
+   ties along the rows, barlines and stems down the columns) becomes a black run holding as
+   much ink; noteheads, dots, letters and accidentals are left as they are.
 2. **Text first** (`pagetext.py`, `ocr.py`). Before recognition, the text on the page is
    sorted: credits for the header, rights and notes for footnotes, furniture (page numbers,
    running titles) to drop, short text just above the first staff as a direction, and
@@ -51,39 +58,63 @@ Decisions by the project owner:
    (else it misses lyric lines) and short staves kept. Where it fails on a page without
    staves, it runs again without such pages. Each system's clef is written where Audiveris
    read the notes under one but wrote none.
-5. **What the PDF says for sure** (`pdf.py`, notation-software PDFs only). The PDF's text
+5. **Claude counts the systems** (`structure.py`, with a key). While Audiveris reads,
+   Claude counts each page's systems, their staves and their measures, about 2½ cents a
+   page. Where Audiveris found fewer, the page is changed where a change is known to help,
+   the book is read again, and the second reading is kept if it agrees better with the
+   count on some page and worse on none:
+   - a staff missing: its lines are firmed as in step 1 (on white paper only);
+   - measures missing, where barlines are drawn only in the gaps between the staves
+     (Renaissance style): those lines are drawn through the staves too.
+   A barline that Audiveris found but put inside a measure (it missed the time signature)
+   is left to Claude's reading of the system (step 9). Each difference goes to the log.
+6. **What the PDF says for sure** (`pdf.py`, notation-software PDFs only). The PDF's text
    replaces the OCR'd lyrics and words, with whole words; music-font characters correct
    or add accidentals; flat curves add ties, also across system and page breaks. Audiveris
    then exports the corrected project again.
-6. **Claude checks the first page** (`vision.py`, with a key). It reads the first system's
-   clefs, the key and time signatures, the credits and footnotes, and how legible the page
-   is. Where it disagrees with the score, the notes are read again under what it saw
-   (`reread.py`). About 5 cents.
-7. **The check before paying more** (web app; `--check` on the command line). A scan or
+7. **Claude checks the first page** (`vision.py`, with a key). It reads the first system's
+   clefs, the key and time signatures, the credits and footnotes, whether the words are
+   printed above the systems as lines of verse, and how legible the page is. Where it
+   disagrees with the score, the notes are read again under what it saw (`reread.py`).
+   About 5 cents.
+8. **The check before paying more** (web app; `--check` on the command line). A scan or
    photo stops, with the reasons and the cost of going on, where its staff lines are under
    7 pixels apart, where Audiveris's reading is too poor to correct, or where Claude finds
    the page poor. The user uploads a better image or reads it anyway.
-8. **Claude reads the systems of a scan** (with a key). Each system, cut from the page and
+9. **Claude reads the systems of a scan** (with a key). Each system, cut from the page and
    turned level, goes to Claude with Audiveris's reading as text, one line per voice
    (`reader.py`, about 7 cents a system); where that reading is too poor to be a draft,
    Claude reads the systems alone and names the staves of all systems at once
    (`fresh.py`, about 8 cents a system). Its answer is checked against Audiveris's before
-   it replaces it: see "Claude's reading" below. On notation-software PDFs, chord symbols
-   come from the PDF text instead (`chords.py`).
-9. **Putting the score together.** Audiveris makes a part for every staff it names
-   differently; `parts.py` joins them into one part per voice, matching systems that show
-   every staff by position and the others by name, clef and pitch, then gives the parts
-   standard voice names. `clefs.py` rereads short runs of measures in a misread clef.
-   `tidy.py` cleans the lyrics (ligatures, niqqud, words left open, lines of marks read as
-   words) and drops Audiveris's own chord symbols and long directions. The header,
-   footnotes, directions and chord symbols are written in.
-10. **Last touches** (`staves.py`, `engrave.py`). Accidentals are printed where notation's
+   it replaces it: see "Claude's reading" below. A part Audiveris writes on two staves (a
+   melody over chords, braced) is read as one part a staff (`musicxml.one_staff_parts`).
+   Where the words are lines of verse above the systems, each system is cut from below the
+   system above, and Claude puts line *k* under the melody as verse *k*. On
+   notation-software PDFs, chord symbols come from the PDF text instead (`chords.py`), and
+   Claude reads only the systems with a measure whose notes on some staff do not add up to
+   the time signature (Fair Phyllis, bar 9: the alto's C missed), those with the most such
+   measures first, for at most 20 cents a song (`reader.CAP`); every such system is read
+   once before any second look, and the systems left at the cap are logged. Only
+   those measures take its notes, in Audiveris's octaves (it can miss the 8 under a tenor's
+   clef, which step 7 puts right in the whole part later); their words, the PDF's syllables
+   (where Claude sings as many), endings and repeat signs stay.
+10. **Putting the score together.** Audiveris makes a part for every staff it names
+    differently; `parts.py` joins them into one part per voice, matching systems that show
+    every staff by position and the others by name, clef and pitch, then gives the parts
+    standard voice names. `clefs.py` rereads short runs of measures in a misread clef.
+    `tidy.py` cleans the lyrics (ligatures, niqqud, words left open, lines of marks read as
+    words) and drops Audiveris's own chord symbols and long directions. The header,
+    footnotes, directions and chord symbols are written in. A first measure shorter than the
+    bar, a pickup, is numbered 0, as printed scores number it (`parts.number_pickup`).
+11. **Last touches** (`staves.py`, `engrave.py`). Accidentals are printed where notation's
     rules ask for them, and lines are broken where each comes nearest to 60% full at
     Verovio's natural spacing, preferring to start at a rehearsal mark. The MusicXML holds
     these breaks, so the editor, the PDF and the download agree.
-11. **PDF** (`engrave.py`). Verovio lays out A4 pages with 5 mm staves; svglib and
+12. **PDF** (`engrave.py`). Verovio lays out A4 pages with 5 mm staves; svglib and
     reportlab write a vector PDF with the David Libre font (Latin and Hebrew), Hebrew put
     in display order with python-bidi, footnotes and page numbers drawn in a bottom margin.
+    The note of a tempo mark ("♩ = 100"), in Verovio's music font, which reportlab lacks,
+    is drawn from Verovio's outline of it.
 
 ## Claude's reading
 
@@ -106,6 +137,9 @@ harm: the score then stays as Audiveris read it.
   lower one.
 - Claude's readings differ from run to run, and higher effort read handwriting worse at
   more cost (round 8).
+- Its count of a page's measures is a check, not an answer: on Fair Phyllis it miscounted
+  one system of 16. So a second reading by Audiveris is kept for agreeing better with the
+  count, not for matching it.
 
 ## The web app
 
@@ -138,10 +172,11 @@ harm: the score then stays as Audiveris read it.
 | `audiveris.py` | running Audiveris; reading and writing its project and `.mxl` files |
 | `pdf.py` | a notation program's PDF: its characters, and corrections from its text and drawing |
 | `chords.py` | chord symbols from the PDF text, or from Claude |
+| `structure.py` | Claude's count of each page's systems, staves and measures; a page read again where Audiveris found fewer |
 | `vision.py` | Claude's check of the first page |
-| `reader.py` | Claude's reading of each system, with Audiveris's as a draft |
+| `reader.py` | Claude's reading of each system of a scan, and of the systems of a notation program's PDF whose measures do not add up, with Audiveris's as a draft |
 | `fresh.py` | Claude's reading of each system without a draft |
-| `claude.py` | what those three share: model, images, answers, cost |
+| `claude.py` | what the steps that ask Claude share: model, images, answers, cost |
 | `parts.py` | one part per voice; standard voice names |
 | `clefs.py` | short runs of measures in a misread clef |
 | `tidy.py` | cleaning lyrics; dropping chord symbols and long directions Audiveris read |
@@ -196,12 +231,58 @@ chosen; the first plan's choices were hypotheses. What was chosen, and what was 
 - **Claude** where Audiveris is weakest (clefs and keys of the first system, credits, the
   notes and words of scans and handwriting), always checked against Audiveris's reading
   and never required.
+- **Claude and Audiveris in turn** (round 10, the owner's idea of a ping-pong between them):
+  Claude counts what Audiveris should find, and a page Audiveris read short is changed and
+  read again. A bounded loop, not open recursion: Audiveris reads the same image the same
+  way every time, so each turn needs a change to the page that is known to help, and
+  Claude counts differently from run to run, so the loop stops after one second reading.
 - **Dropped:** evening out the light of a photo (it made Audiveris fail and changed no
   notes); Audiveris's own chord symbols (few and often wrong); a stop based on pixel counts
   alone (a sharp photo of handwriting reads worse than a blurred print scan); higher
   effort for Claude on handwriting.
 - **Hosting:** Railway Hobby, billed by use, with a $10 hard limit; see
   [deployment.md](deployment.md).
+
+Lessons from the rounds (newest last):
+
+- **A mistake that can be seen should be caught by the app** (round 9). Read by eye, every
+  wrong note of Agni Parthene was known, but listed instead of asking why Claude's reading
+  had not caught them: it had not run (a part on two staves). Made to run, it got all 67
+  measures right. Correcting the output by hand fixes nothing for the next upload.
+- **Read the log of a run** (round 9): the reason Claude's reading did not run was in the
+  log, which `eval/samples.py` threw away; it now writes `log.txt` beside the PDF.
+- **Structure from Audiveris, details from Claude** (round 9). Claude can only correct the
+  systems Audiveris finds, so a lost system or barline must be mended in Audiveris's
+  reading; dots, accidentals and stray marks are better left to Claude. Audiveris's
+  reading flips with small changes to the image, so tuning the image against one page's
+  notes chases noise: seven tries of line firming won and lost different notes each time.
+- **Check the measure count first** (round 9): the output of 7 Nov had lost 11 of 67 bars
+  and nobody noticed; notes compared bar by bar are worth little while bars are missing.
+- **Write the original down before tuning** (round 9): with the original's notes as text,
+  each try was scored in a minute, where reading the PDF by eye took many.
+- **A second reading needs a known cause** (round 10). Claude's count says where Audiveris
+  read short, not why. The chorale's missing barline was found by Audiveris and put inside
+  a measure, so drawing it again would have changed nothing; the project file (`.omr`)
+  showed that before any run was spent.
+- **Test a safety net by taking away the fix it backs up** (round 10): with line firming
+  switched off, Agni Parthene lost its system again, and the count had to bring it back,
+  which it did. A known answer showed the loop working on a real case at the cost of one
+  run.
+- **A guard against noise drops real things too; list what it drops on every sample**
+  (round 10). Since round 6, endings were kept only where every part had them, against
+  Audiveris's stray brackets; that also dropped the real endings of four songs, printed
+  over the top staff only. The saved readings of all samples showed both kinds in a minute.
+- **Pick the test page by where the step will act** (round 11). Page 1 of Lida Rose had
+  no measure that did not add up, so the run spent 11 cents and tested nothing; the saved
+  reading would have shown that for free. All My Loving, asked for next, is a scan, where
+  the step never runs. Before a run, check on the saved readings that the change touches
+  the song and the page.
+- **Under a cap, read every case once before reading any twice** (round 11). Claude's
+  second look at Fair Phyllis's bars 12–14 used the money that bar 9, the bar the owner had
+  reported, needed.
+- **Judge a disputed note at full zoom** (round 11). At page size the soprano's "but" in
+  Fair Phyllis bar 12 looked level with the alto's, and Claude's reading looked a beat
+  late; at ten times, the soprano's rest was a whole rest and Claude was right.
 
 ## How work is done
 
@@ -212,6 +293,8 @@ chosen; the first plan's choices were hypotheses. What was chosen, and what was 
   original around it.
 - Files for the user go in `work/samples/<song>/`; scratch work stays elsewhere.
 - Each round is written up as a new section at the end of [history.md](history.md), and
-  this file and [open-issues.md](open-issues.md) are brought up to date with it.
+  this file and [open-issues.md](open-issues.md) are brought up to date with it; what the
+  round taught goes into the lessons above, always.
+- After a run, its `log.txt` shows which steps ran, and why others did not.
 - A push to `master` redeploys the site and loses running jobs, so pushes wait until
   nobody is converting.

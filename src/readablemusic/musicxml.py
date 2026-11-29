@@ -2,6 +2,7 @@
 order MusicXML wants inside <attributes> and <note>, clefs, keys, and when each element
 of a measure sounds."""
 
+import copy
 import re
 import xml.etree.ElementTree as ET
 
@@ -19,6 +20,7 @@ ALTER_OF = {"sharp": 1, "flat": -1, "natural": 0, "double-sharp": 2, "sharp-shar
 ACCIDENTAL_OF = {-2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp"}  # and back
 SHARPS = "FCGDAEB"  # the order in which key signatures add sharps; flats go the other way
 TIME = re.compile(r"(\d{1,2})/(1|2|4|8|16|32)")
+ON_A_STAFF = ("note", "direction", "harmony", "figured-bass")  # what a part on several staves puts on one
 ATTRIBUTE_ORDER = ["footnote", "level", "divisions", "key", "time", "staves", "part-symbol", "instruments",
                    "clef", "staff-details", "transpose", "for-part", "directive", "measure-style"]
 NOTE_ORDER = ["grace", "cue", "chord", "pitch", "unpitched", "rest", "duration", "tie", "instrument", "footnote",
@@ -143,3 +145,65 @@ def shown(part: ET.Element) -> list[bool]:
                 printed = details.get("print-object") != "no"
         out.append(printed)
     return out
+
+
+def one_staff_parts(root: ET.Element) -> bool:
+    """Write each part that is on several staves (a melody over chords, braced, as Audiveris
+    reads Agni Parthene) as one part a staff, its notes, directions, clef and key, which
+    the steps that read a part as one staff need. Return whether any was."""
+    part_list = root.find("part-list")
+    changed = False
+    for part in list(root.findall("part")):
+        count = max((int(s.text or 1) for s in part.iter("staves")), default=1)
+        if count < 2:
+            continue
+        pid = part.get("id")
+        listed = part_list.find(f"score-part[@id='{pid}']")
+        at, at_list = list(root).index(part), list(part_list).index(listed)
+        root.remove(part)
+        part_list.remove(listed)
+        for k in range(count, 0, -1):
+            entry = copy.deepcopy(listed)
+            entry.set("id", f"{pid}s{k}")
+            part_list.insert(at_list, entry)
+            new = ET.Element("part", id=f"{pid}s{k}")
+            new.extend(_staff_measure(m, str(k)) for m in part.findall("measure"))
+            root.insert(at, new)
+        changed = True
+    return changed
+
+
+def _staff_measure(measure: ET.Element, staff: str) -> ET.Element:
+    """The measure's contents on that staff, and what all its staves share (barlines, prints)."""
+    out = ET.Element("measure", measure.attrib)
+    t = 0
+    for onset, el in onsets(measure):
+        if el.tag in ("backup", "forward") or (el.tag in ON_A_STAFF and (el.findtext("staff") or "1") != staff):
+            continue
+        el = copy.deepcopy(el)
+        for child in el.findall("staff"):
+            el.remove(child)
+        if el.tag in ("attributes", "print"):
+            _own_staff(el, staff)
+        if el.tag == "note" and el.find("chord") is not None:  # sounds with the note before it
+            out.append(el)
+            continue
+        if onset != t:
+            move = element("forward" if onset > t else "backup", ("duration", str(abs(onset - t))))
+            out.append(move)
+            t = onset
+        out.append(el)
+        if el.tag == "note" and el.find("grace") is None:
+            t += int(el.findtext("duration") or 0)
+    return out
+
+
+def _own_staff(el: ET.Element, staff: str) -> None:
+    """Keep in <attributes> or <print> only what is for that staff, as for a part of one."""
+    for child in list(el):
+        number = child.get("number")
+        if child.tag in ("staves", "part-symbol") or (child.tag in ("clef", "key", "time", "staff-details",
+                                                                       "staff-layout") and number not in (None, staff)):
+            el.remove(child)
+        elif number is not None and child.tag in ("clef", "key", "time", "staff-details", "staff-layout"):
+            del child.attrib["number"]

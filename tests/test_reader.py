@@ -11,13 +11,16 @@ from readablemusic.reader import (
     direction,
     doubts,
     draft,
+    keep_syllables,
     level,
     measured,
+    octaves,
     parse_event,
     parse_voice,
     replace,
     shared,
     ties_out,
+    unsure,
     voices_of,
 )
 
@@ -300,3 +303,149 @@ def test_boxed_letters_and_the_segno_are_marks_of_their_own():
     assert direction("A", True).find("direction-type/rehearsal").get("enclosure") == "square"
     assert direction("𝄋", True).find("direction-type/segno") is not None
     assert direction("A tempo", True).findtext("direction-type/words") == "A tempo"
+
+
+def test_a_part_on_two_staves_is_read_as_two_parts():
+    # Agni Parthene: Audiveris reads a melody over chords, braced, as one part on two staves.
+    from readablemusic.musicxml import one_staff_parts, onsets
+    root = ET.fromstring("""<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part>
+      </part-list><part id="P1"><measure number="1">
+        <print new-system="yes"/>
+        <attributes><divisions>1</divisions><key><fifths>-1</fifths></key><staves>2</staves>
+          <clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><staff>1</staff></note>
+        <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff></note>
+        <backup><duration>3</duration></backup>
+        <direction><direction-type><words>p</words></direction-type><staff>2</staff></direction>
+        <note><pitch><step>D</step><octave>3</octave></pitch><duration>3</duration><voice>5</voice><staff>2</staff></note>
+        <note><chord/><pitch><step>A</step><octave>3</octave></pitch><duration>3</duration><voice>5</voice><staff>2</staff></note>
+        <barline location="right"><bar-style>light-heavy</bar-style></barline>
+      </measure></part></score-partwise>""")
+    assert one_staff_parts(root)
+    top, bottom = root.findall("part")
+    assert [p.get("id") for p in root.find("part-list")] == ["P1s1", "P1s2"]
+    for part, clef in ((top, "G"), (bottom, "F")):
+        m = part.find("measure")
+        assert m.find("print") is not None and m.find("barline") is not None
+        assert [c.findtext("sign") for c in m.iter("clef")] == [clef] and m.find(".//staves") is None
+        assert m.find(".//staff") is None
+    assert [(t, n.findtext("pitch/step")) for t, n in onsets(top.find("measure")) if n.tag == "note"] == [(0, "D"), (2, "E")]
+    assert [(t, n.findtext("pitch/step")) for t, n in onsets(bottom.find("measure")) if n.tag == "note"] == [(0, "D"), (0, "A")]
+    assert bottom.find("measure/direction") is not None and top.find("measure/direction") is None
+
+
+def test_a_metronome_mark_is_written_as_one():
+    # Agni Parthene: "♩ = 100" printed as words showed a box for the note, which the font lacks.
+    from readablemusic.reader import direction
+    mark = direction("♩ = 100", above=True).find("direction-type/metronome")
+    assert (mark.findtext("beat-unit"), mark.findtext("per-minute")) == ("quarter", "100")
+    assert direction("♩. = 60", above=True).find(".//beat-unit-dot") is not None
+    assert direction("Slowly", above=True).findtext(".//words") == "Slowly"
+
+
+def test_with_verses_a_system_is_seen_up_to_the_one_above(tmp_path):
+    import zipfile
+    from readablemusic.reader import page_systems
+
+    def system(n, top):
+        lines = "".join(f'<line><point x="10" y="{top + 20 * k}"/><point x="990" y="{top + 20 * k}"/></line>'
+                        for k in range(5))
+        return f'<system id="{n}"><part id="1"><staff id="{n}" left="10" right="990"><lines>{lines}</lines></staff></part></system>'
+    sheet = f'<sheet><picture width="1000" height="2000"/><scale><interline min="20" main="20" max="20"/></scale>' \
+            f'{system(1, 400)}{system(2, 1200)}</sheet>'
+    omr = tmp_path / "book.omr"
+    with zipfile.ZipFile(omr, "w") as z:
+        z.writestr("sheet#1/sheet#1.xml", sheet)
+    assert [box[1] for _, _, box, _ in page_systems(omr)] == [400 - 140, 1200 - 140]
+    # From the page's top, and from below the stems of the system above (its last line at 480).
+    assert [box[1] for _, _, box, _ in page_systems(omr, verses=True)] == [0, 480 + 80]
+
+
+def fours(notes, first=0):
+    """A part of 4/4 measures numbered from first, each holding notes; a new system before
+    each measure that starts with "|"."""
+    head = "<attributes><divisions>24</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>"
+    return ET.fromstring("<part id='P1'>" + "".join(
+        f"<measure number='{first + k}'>{'<print new-system=\"yes\"/>' if n.startswith('|') else ''}"
+        f"{head if k == 0 else ''}{n.lstrip('|')}</measure>" for k, n in enumerate(notes)) + "</part>")
+
+
+def test_measures_that_do_not_add_up_are_found_in_audiverises_reading():
+    # A short first and last measure is a pickup and its rest; a measure short or long on any staff is not.
+    top = fours([note("G4", "quarter", 24), note("G4", "whole", 96), note("G4", "half", 48) + note("A4", "quarter", 24),
+                 note("G4", "whole", 96) + note("A4", "quarter", 24), note("G4", "half.", 72)])
+    bottom = fours([note("G3", "quarter", 24), note("G3", "half", 48)] + [note("G3", "whole", 96)] * 2
+                   + [note("G3", "half.", 72)])
+    assert unsure([top, bottom]) == {1, 2, 3}
+    # Two voices on a staff: the measure lasts as long as the longer.
+    two = fours([note("G4", "whole", 96) + "<backup><duration>96</duration></backup>" + note("D4", "half", 48, voice="2")])
+    assert unsure([two]) == set()
+
+
+def test_the_draft_keeps_its_syllables_where_claude_sings_as_many():
+    # Fair Phyllis, bar 9: Claude adds the alto's missed C, and spells a syllable its own way.
+    ours = [parse_voice("D4 2 [Fare|all-], C4 4, E4 4 [Phil|a-]", 24)]
+    keep_syllables(ours, [parse_voice("D4 2 [fair|al-], E4 4 [phyl-]", 24)])
+    assert [ev["lyrics"] for ev in ours[0]] == [{1: "fair", 2: "all-"}, {}, {1: "phyl-", 2: "a-"}]
+
+
+def test_claudes_notes_are_taken_in_audiverises_octaves():
+    read = {k: ({}, {1: [parse_voice(v, 24)], 2: [parse_voice("C3 1", 24)]})
+            for k, v in enumerate(["G3 1", "A3 2, B3 2", "C4 1"])}
+    drafted = {k: {1: [parse_voice(v, 24)], 2: [parse_voice("C3 1", 24)]}
+               for k, v in enumerate(["G4 1", "A4 2, B4 2", "D5 1"])}
+    assert octaves(read, drafted) == {1: 1}
+    drafted[1][1] = [parse_voice("A3 2, B3 2", 24)]
+    assert octaves(read, drafted) == {}  # as many notes at the octave as not
+
+
+def test_on_a_notation_pdf_only_the_measures_that_do_not_add_up_take_claudes_notes():
+    p = "<direction><direction-type><dynamics><p/></dynamics></direction-type></direction>"
+    part = fours(["|" + note("G4", "whole", 96), note("D4", "half", 48, lyric="fair") + p + note("E4", "quarter", 24, lyric="phyl"),
+                  note("A4", "whole", 96)], first=1)
+    answer = answer_of((1, "G3 1"), (2, "D3 2 [Fare], C3 4, E3 4 [Phil]"), (3, "A3 1"))
+    answer["endings"] = [{"number": "1.", "first": "3", "last": "3", "hook": True}]
+    logged = []
+    rewritten, _ = apply([part], [[0, 1, 2]], [answer], log=logged.append, only={1})
+    assert rewritten == {(0, 1)} and any("an octave higher" in line for line in logged)
+    assert [voices_of(m, 24)["1"] for m in part.findall("measure")] == [["G4 1"], ["D4 2", "C4 4", "E4 4"], ["A4 1"]]
+    second = part.findall("measure")[1]
+    assert [n.findtext("lyric/text") for n in second.iter("note")] == ["fair", None, "phyl"]
+    assert second.find("direction/direction-type/dynamics/p") is not None and part.find(".//ending") is None
+
+
+def test_on_a_notation_pdf_claude_reads_the_worst_systems_first_up_to_the_cap(tmp_path, monkeypatch):
+    from readablemusic import reader
+    from readablemusic.audiveris import write_mxl
+    from readablemusic.musicxml import parse
+
+    def run(cost, first_answer):
+        whole, half = note("G4", "whole", 96), note("G4", "half", 48)
+        part = fours(["|" + whole, "|" + half, "|" + half, half, whole], first=1)
+        mxl = tmp_path / "book.mxl"
+        write_mxl(mxl, "book.xml", "<?xml version='1.0' encoding='UTF-8'?><score-partwise><part-list><score-part id='P1'>"
+                  f"<part-name>S</part-name></score-part></part-list>{ET.tostring(part, encoding='unicode')}</score-partwise>")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+        monkeypatch.setattr(reader, "page_systems", lambda omr, verses=False: [(0, 100, (0, 0, 100, 100), 0.0)] * 3)
+        asked, logged = [], []
+
+        def ask(client, image, text, log, before=None, wrong=(), prompt=reader.PROMPT):
+            asked.append(text.split(":")[0] + (" again" if before else ""))
+            if text.startswith("Measure 2:"):
+                return {**answer_of((2, "D5 1")), "cost": cost}
+            return {**(answer_of((3, "C5 1"), (4, "D5 1"), (5, "E5 1")) if before else first_answer), "cost": cost}
+        monkeypatch.setattr(reader, "ask", ask)
+        rewritten, _ = reader.read_again(mxl, tmp_path / "book.omr", lambda: [Image.new("L", (100, 100), 255)],
+                                         log=lambda m: logged.append(str(m)), printed=True)
+        _, root = parse(reader.read_mxl(mxl)[1])
+        return asked, logged, rewritten, [voices_of(m, 24)["1"] for m in root.iter("measure")]
+
+    # System 3 has two such measures, system 2 one; after 12 cents, another system would pass 20.
+    asked, logged, rewritten, measures = run(0.12, answer_of((3, "C5 1"), (4, "D5 1"), (5, "E5 1")))
+    assert asked == ["Measure 3"] and "Left as Audiveris read them, at the cap of $0.20 a song: measure(s) 2" in logged
+    assert rewritten == {(0, 2), (0, 3)}
+    assert measures == [["G4 1"], ["G4 2"], ["C5 1"], ["D5 1"], ["G4 1"]]
+    # A second look waits until every system has had its first.
+    asked, logged, rewritten, measures = run(0.05, answer_of((3, "C5 2"), (4, "D5 1"), (5, "E5 1")))
+    assert asked == ["Measure 3", "Measure 2", "Measure 3 again"]
+    assert measures == [["G4 1"], ["D5 1"], ["C5 1"], ["D5 1"], ["G4 1"]]

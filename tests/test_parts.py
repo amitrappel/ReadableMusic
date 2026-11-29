@@ -6,6 +6,7 @@ from readablemusic.parts import (
     align,
     merge_parts,
     name_key,
+    number_pickup,
     standardize_names,
     voice_type,
 )
@@ -208,3 +209,40 @@ def test_hairpins_are_kept_with_the_slurs():
         return [len(w.getSpannedElements()) for w in merged.recurse().getElementsByClass(m21.dynamics.Diminuendo)]
     assert wedges(merge_parts(score(), slurs=True)) == [2]
     assert wedges(merge_parts(score())) == []
+
+
+def test_endings_over_the_top_staff_only_are_kept_where_they_pair_with_a_repeat():
+    # Fair Phyllis, bars 7 and 8: the endings are printed, and read, over the soprano only.
+    def part(name, brackets=()):
+        measures = [m21.stream.Measure([m21.note.Note("C4", quarterLength=4)], number=n) for n in range(1, 6)]
+        measures[1].rightBarline = m21.bar.Repeat(direction="end")
+        p = m21.stream.Part(measures)
+        p.partName = name
+        for number, spanned in brackets:
+            p.insert(0, m21.spanner.RepeatBracket([measures[k] for k in spanned], number=number))
+        return p
+
+    def endings(*brackets):
+        merged = merge_parts(m21.stream.Score([part("S", brackets), part("A")]))
+        return sorted((str(b.number), tuple(m.number for m in b.getSpannedElements()))
+                      for b in merged.parts[1].recurse().getElementsByClass(m21.spanner.RepeatBracket))
+
+    assert endings(("1", [1]), ("2", [2])) == [("1", (2,)), ("2", (3,))]
+    assert endings(("1", [1])) == []  # no second ending
+    assert endings(("1", [0]), ("2", [1])) == []  # no repeat sign at the end of the first
+    assert endings(("1", [3, 1]), ("2", [2])) == []  # measures far apart, as Audiveris's own
+
+
+def test_a_pickup_is_numbered_0():
+    def part(*lengths):
+        return m21.stream.Part([m21.stream.Measure([m21.note.Note("D4", quarterLength=q)], number=n)
+                                for n, q in enumerate(lengths, 1)])
+    score = m21.stream.Score([part(1, 3, 3), part(1, 3, 3)])
+    score.parts[0].getElementsByClass(m21.stream.Measure).first().insert(0, m21.meter.TimeSignature("3/4"))
+    assert number_pickup(score)
+    assert [m.number for m in score.parts[1].getElementsByClass(m21.stream.Measure)] == [0, 1, 2]
+    xml = m21.musicxml.m21ToXml.GeneralObjectExporter(score).parse().decode()
+    assert '<measure implicit="yes" number="0">' in xml
+    full = m21.stream.Score([part(3, 3)])
+    full.parts[0].getElementsByClass(m21.stream.Measure).first().insert(0, m21.meter.TimeSignature("3/4"))
+    assert not number_pickup(full)

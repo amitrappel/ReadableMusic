@@ -33,3 +33,15 @@ def test_lines_are_marked_and_other_breaks_go():
     assert starts == ["11"]
     assert "new-page" not in out
     assert line_breaks(out) == out
+
+
+def test_the_note_of_a_tempo_mark_is_drawn():
+    # Agni Parthene: reportlab has no music font, and drew "♩ = 100" with a black box.
+    from readablemusic.engrave import _for_reportlab
+    svg = ('<g id="t" class="tempo"><text x="100" y="200" font-size="0px"><tspan class="rend"><tspan class="text">'
+           '<tspan font-family="Leipzig" font-size="720px"></tspan></tspan></tspan><tspan class="text">'
+           '<tspan font-size="405px"> = </tspan></tspan><tspan class="text"><tspan font-size="405px">100</tspan>'
+           '</tspan></text></g>')
+    out = _for_reportlab(svg)
+    assert "Leipzig" not in out and 'transform="translate(100,200) scale(0.72,-0.72)"' in out
+    assert re.search(r'<text x="[\d.]+" y="200" font-size="405px"> = 100</text>', out)

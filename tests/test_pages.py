@@ -7,8 +7,10 @@ from PIL import Image
 from readablemusic.pages import (
     MAX_RENDER_PIXELS,
     _load_image,
+    _picture_dpi,
     _render,
     blank_outside_music,
+    firm_lines,
     page_count,
 )
 
@@ -45,6 +47,58 @@ def test_a_photo_stored_on_its_side_is_turned_upright(tmp_path: Path):
     exif[0x0112] = 6  # turn 90 degrees clockwise to view, as phones tag a portrait photo
     img.save(tmp_path / "photo.jpg", exif=exif)
     assert _load_image(tmp_path / "photo.jpg")[0].size == (300, 400)
+
+
+# Enlarged pictures
+
+def test_a_line_smeared_over_two_rows_is_as_thick_as_a_sharp_one():
+    a = np.full((60, 100), 255, dtype=np.uint8)
+    a[10:13, :] = [[128], [0], [128]]  # sharp: 2 pixels of ink, with soft edges
+    a[30:38, :] = 191  # fell between two rows, enlarged: 8 pale pixels, also 2 of ink
+    out = np.asarray(firm_lines(Image.fromarray(a), interline=24))
+    assert (out[:, 0] < 128).nonzero()[0].tolist() == [11, 12, 33, 34]
+    assert set(np.unique(out)) == {0, 255}
+
+
+def test_noteheads_and_dots_are_left_alone():
+    a = np.full((80, 40), 255, dtype=np.uint8)
+    a[20:40, 20:30] = 60  # a notehead
+    a[50:55, 33:35] = 150  # a dot between two columns
+    assert (np.asarray(firm_lines(Image.fromarray(a), interline=24)) == a).all()
+
+
+def test_a_pale_barline_is_firmed_whole_but_not_a_natural():
+    a = np.full((120, 40), 255, dtype=np.uint8)
+    a[5:105, 10:12] = 191  # 4 interlines, between two columns: half a pixel of ink in each row
+    a[5:70, 30:32] = 191  # a natural's stroke, under 3 interlines
+    out = np.asarray(firm_lines(Image.fromarray(a), interline=24))
+    assert (out[5:105, 10] == 255).all() and (out[5:105, 11] == 0).all()
+    assert (out[:, 30:32] == a[:, 30:32]).all()
+
+
+def test_a_dot_on_a_line_stays_apart_and_a_stem_across_it_whole():
+    a = np.full((60, 100), 255, dtype=np.uint8)
+    a[30:37, :] = 191  # a smeared line
+    a[26:29, 50:53] = 0  # a dot just above it
+    a[29, 50:53] = 230  # its faint edge, touching the line
+    a[5:55, 80] = 0  # a stem across the line
+    out = np.asarray(firm_lines(Image.fromarray(a), interline=24))
+    assert (out[26:29, 50:53] == 0).all()
+    assert (out[29:32, 50:53] == 255).all()  # white between the dot and the line
+    assert (out[5:55, 80] == 0).all()
+    assert (out[:, 20] < 128).nonzero()[0].tolist() == [33, 34]
+
+
+def test_the_resolution_of_a_pdf_page_made_of_a_picture():
+    pdf = pdfium.PdfDocument.new()
+    page = pdf.new_page(595, 842)
+    image = pdfium.PdfImage.new(pdf)
+    image.set_bitmap(pdfium.PdfBitmap.from_pil(Image.new("RGB", (510, 680), "white")))
+    image.set_matrix(pdfium.PdfMatrix().scale(360, 480).translate(36, 300))  # 5 x 6.7 inches: 102 DPI
+    page.insert_obj(image)
+    page.gen_content()
+    assert round(_picture_dpi(page)) == 102
+    assert _picture_dpi(pdf.new_page(595, 842)) is None
 
 
 # Blanking the margins

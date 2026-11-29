@@ -242,22 +242,45 @@ def _copy_slurs(parts: list[m21.stream.Part], copies: dict, out: m21.stream.Scor
                 owner[id(notes[0])].insert(0, type(spanner)(notes))
 
 
+def _paired(here: set[tuple], ms: list) -> set[tuple]:
+    """The first and second endings among a part's brackets (number, measure indexes) that
+    look like one: a first over measures in a row, ending on a repeat sign, and a second
+    from the measure after it."""
+
+    def in_a_row(spanned: tuple) -> bool:
+        return list(spanned) == list(range(spanned[0], spanned[0] + len(spanned)))
+
+    out = set()
+    for first in here:
+        if first[0] != "1" or not in_a_row(first[1]):
+            continue
+        sign = ms[first[1][-1]].rightBarline
+        if not (isinstance(sign, m21.bar.Repeat) and sign.direction == "end"):
+            continue
+        out |= {first} | {b for b in here if b[0] == "2" and in_a_row(b[1]) and b[1][0] == first[1][-1] + 1}
+    return out if any(b[0] == "2" for b in out) else set()
+
+
 def _copy_endings(parts: list[m21.stream.Part], measures: list[list], out: m21.stream.Score) -> None:
-    """Bracket the first and second endings that every part has over the same measures; the
-    measures were copied, and the brackets, which parts hold, were not. Audiveris puts
-    brackets of its own in a part or two, over measures far apart."""
+    """Bracket the first and second endings that every part has over the same measures, or
+    that one part has as a pair (_paired): a score may bracket only its top staff (Fair
+    Phyllis, Ave verum corpus). The measures were copied, and the brackets, which parts
+    hold, were not. Audiveris puts brackets of its own in a part or two, over measures far
+    apart and without a repeat sign."""
     found: dict[tuple, int] = {}
+    pairs: set[tuple] = set()
     for part, ms in zip(parts, measures):
         index = {id(m): k for k, m in enumerate(ms)}
         here = {(str(b.number), tuple(index[id(m)] for m in b.getSpannedElements() if id(m) in index))
                 for b in part.recurse().getElementsByClass(m21.spanner.RepeatBracket)}
+        here = {key for key in here if key[1]}
         for key in here:
-            if key[1]:
-                found[key] = found.get(key, 0) + 1
+            found[key] = found.get(key, 0) + 1
+        pairs |= _paired(here, ms)
     for part in out.parts:
         new = list(part.getElementsByClass(m21.stream.Measure))
         for (number, spanned), count in found.items():
-            if count == len(parts) and spanned[-1] < len(new):
+            if (count == len(parts) or (number, spanned) in pairs) and spanned[-1] < len(new):
                 part.insert(0, m21.spanner.RepeatBracket([new[k] for k in spanned], number=number))
 
 
@@ -409,3 +432,21 @@ def _measure_for(measures, k: int | None, idx: int, first: bool, current: dict) 
             m.remove(el)  # unchanged: printing it again would look like a change
         current[cls] = _signature(el)
     return m
+
+
+def number_pickup(score: m21.stream.Score) -> bool:
+    """Number a first measure shorter than its bar, a pickup, 0, and the others from 1, as
+    printed scores do: Audiveris numbers it 1, which put every bar number of Agni Parthene
+    one ahead of the original's. Return whether there was one."""
+    firsts = [part.getElementsByClass(m21.stream.Measure).first() for part in score.parts]
+    if not firsts or None in firsts or firsts[0].number != 1:
+        return False
+    bar = firsts[0].barDuration.quarterLength
+    if max(m.duration.quarterLength for m in firsts) >= bar:
+        return False
+    for part in score.parts:
+        for m in part.getElementsByClass(m21.stream.Measure):
+            m.number -= 1
+    for m in firsts:
+        m.showNumber = m21.stream.enums.ShowNumber.NEVER  # written implicit="yes"
+    return True

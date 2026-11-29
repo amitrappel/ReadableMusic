@@ -902,3 +902,263 @@ No change to what the pipeline produces; the docs and the code were put in order
 - **Checked** by `uv run pytest` (122 tests) and by `eval/replay.py`, which ran the
   pipeline on the saved Audiveris results of all 19 samples before and after: every
   MusicXML file, PDF, Audiveris project and log came out the same.
+
+## Agni Parthene: a picture at 100 DPI (round 9, 2026-11-16)
+
+Agni Parthene is a Word document holding one picture a page, at 102 and 100 DPI, posterised
+to 8 levels of gray: a staff space of about 10 pixels, enlarged 2.4 times for Audiveris. A
+melody on a treble staff over held chords on a bass staff, braced, the barlines drawn
+through both. Four lines of words stand above each system, one line of each of four verses,
+not under the notes.
+
+### Findings
+
+Before the user's reading, the sample was run and compared with the original by eye.
+
+| Bars | Mistake | Cause |
+|---|---|---|
+| 12–22 | missing; every later bar number 11 short | Audiveris found 3 of the 4 systems of page 1. In the picture the top line of each staff of system 2 fell between two rows of pixels; enlarged, it was a pale band twice as thick as the other lines, which Audiveris's binarisation made 7 to 8 pixels thick instead of 3 to 4, and dropped: a staff of four lines is no staff |
+| all | each bar number one ahead of the original's | the pickup was numbered 1 |
+| — | the 24 lines of words lost, but for two of them as footnotes, misread | the text between the systems goes to Audiveris, which drops it; only the lines above the first staff are read by OCR, and taken for notes |
+| 3, 14, 34, 39, 47, 58 | staccato dots, a mordent, *p*, *pp* | letters, commas and accents of the words just above the staff read as symbols (as on 7 Nov) |
+| — | Claude does not read the systems again | Audiveris writes the braced pair as one part on two staves, which `reader.read_again` leaves alone |
+
+### Changes
+
+- **Lines firmed in enlarged pictures** (`pages.firm_lines`). A picture enlarged twice or
+  more (a PDF page that is a picture at under half the rendering DPI, or an uploaded image)
+  has each short run of ink across a line replaced by a black run holding as much ink,
+  centred where it was, with the fainter ink up to 0.15 interline on either side: every
+  line comes out as thick as its ink, 1 to 3 pixels. Lines along the rows (ink that goes on
+  for 2 interlines: staff lines, ledger lines, ties) are firmed first, then lines down the
+  columns (3.1 interlines: barlines, stems). Each limit came from a failed try:
+  - firming every short run of ink lost dots and halved stems that fell between two
+    columns: only lines are firmed;
+  - firming a run that a dot or a notehead touches swallowed the dot, and leaving the pale
+    band of fainter ink beside a firmed line made stubs that Audiveris read as tenutos: the
+    fainter ink goes with the line, up to the next ink;
+  - firming only the staff lines left pale barlines, which Audiveris broke into dashes next
+    to the black lines, losing 4 barlines: barlines and stems are firmed too;
+  - firming every upright stroke of 2 interlines changed naturals: one was read as a sharp,
+    one was missed. Measured in this picture, accidentals are 2.0 to 3.0 interlines tall and stems
+    with their head 3.2 to 3.9, so 3.1.
+- **The pickup is numbered 0** (`parts.number_pickup`), with `implicit="yes"`, as printed
+  scores number it, after the directions are placed (they are placed by Audiveris's
+  numbers).
+
+### Result
+
+All 4 systems of page 1 and 67 measures of 67, numbered as the original. Compared with the
+original bar by bar:
+
+| | 7 Nov (no change) | now |
+|---|---|---|
+| bars | 56 (12–22 missing) | 67 |
+| melody bars wrong | 1 (bar 10) | 1 (bar 65: the quarter C missing) |
+| bass bars wrong | 13 (a dotted half without its dot) | 16 (14 without the dot; a whole rest added in bar 14; a double dot in bar 58) |
+| stray marks | 5 bars | 6 bars |
+
+The same pictures read differently with each small change to the firming (page 2's first
+bars, the naturals of bars 27 and 30), so these counts hold for this reading only.
+Siyahamba, a scan at 118 DPI enlarged 3 times, is firmed too; it was not run again.
+
+### Claude reads the braced pair, and the verses go under the notes
+
+The user decided that the verses go under the notes as verses 1 to 4, and asked why the
+app makes mistakes that are known. They were known from reading the original by eye, bar
+by bar; the app has that step, Claude checking Audiveris's reading against each system's
+image, but it did not run here. So:
+
+- **A part on two staves is read as one part a staff** (`musicxml.one_staff_parts`):
+  `reader.read_again` gave up on Audiveris's braced part. Each measure keeps its staff's
+  notes, directions, clef and key, and the barlines and prints of both.
+- **Verses above the systems.** The first-page check also says whether the words are
+  printed above the systems as lines of verse (`vision.Reading.verses`). Then each system
+  is cut from 4 interlines below the system above (from the top of its page for the first),
+  and the prompt says to sing line *k* above it to the melody as verse *k*, holding a
+  syllable over notes where the line has fewer, stressed syllables on strong beats where
+  the tune leaves a choice. The first page's verse lines are no longer kept as footnotes.
+- **Tempo marks:** Claude's "♩ = 100" is written as a metronome mark, not words; its note,
+  in Verovio's music font, which reportlab lacks (a box, then a black square), is drawn in
+  the PDF from Verovio's outline of the glyph.
+
+Result ($0.67 for the 6 systems, $0.07 for the first page): all 67 measures of both parts
+right, no stray marks; 23 of the 24 lines of verse word for word (`Uranion` for
+`Uraníon`). The syllables are Claude's guess. The first run, without the hint on stress,
+put each line's 23 syllables one a note from the start and left its last notes without;
+the second holds syllables within the line and ends it on its last half note.
+
+### Lessons
+
+Recorded in [design.md](design.md), "Decisions and lessons": a mistake that can be seen
+should be caught by the app; read the log of a run (`eval/samples.py` now keeps it);
+structure from Audiveris, details from Claude; check the measure count first; write the
+original down before tuning.
+
+### Still open
+
+- A line of verse that starts on a pickup at the end of the system above (system 2's
+  `Par-thé-ne`, its stress on the downbeat, most likely on bar 11's last quarter) starts on
+  its own system's first note: Claude reads one system at a time.
+- Without a key, the verses are lost, the words just above the staff are read as symbols,
+  and 14 dotted halves of the bass lose their dot.
+- The melody, C4 to D5, is named Mezzo-soprano.
+
+## Claude counts, Audiveris reads again (round 10, 2026-11-17)
+
+The owner proposed a ping-pong between Claude and Audiveris. Until now the exchange went one
+way: Audiveris read, Claude corrected the measures Audiveris had found, and nothing went
+back to Audiveris, so a lost system or barline stayed lost (round 9's lesson: structure from
+Audiveris, details from Claude). Two limits shaped the loop. Audiveris reads the same image
+the same way every time, so a second reading needs a changed page. And Claude counts
+differently from run to run, so "until they agree" could go on forever: there is one second
+reading, kept only if it agrees better.
+
+### What was built
+
+`structure.py`. While Audiveris reads, Claude counts each page's systems, staves and
+measures (one request a page, four at a time, in the background). Its count is compared
+with Audiveris's project: staves per system, and stacks (measures) per system, with
+"mid-barlines", barlines Audiveris found but put inside a merged measure. Where Audiveris
+found fewer:
+
+- **a staff missing:** the page's lines are firmed (`pages.firm_lines`, round 9), where the
+  paper is white;
+- **measures missing:** lines that run down at least half the gaps of a system, from one
+  staff's bottom line to the next one's top line, and are not at Audiveris's barlines, are
+  drawn through the staves. Lyrics, hyphens and stems fill a gap only in part.
+
+The book is read again with the changed pages, and the second reading is kept if, against
+the count, it is better on some page and worse on none (staves first, then measures). Every
+difference goes to the log.
+
+### Tests
+
+Each case was chosen because its answer was known, and only the reading of the structure
+was run (Claude's reading of the systems was left out of the second and third):
+
+| Sample | Claude counts | Audiveris first | Changed | Audiveris again |
+|---|---|---|---|---|
+| Fair Phyllis (LilyPond PDF, barlines only between the staves) | 6+5+5+3, 4+4+7+8 | 2+2+1+2, 1+1+1+2 | 32 barlines drawn | 6+5+5+4, 4+4+8+8 |
+| Agni Parthene, line firming switched off (as before round 9) | 4 systems on page 1 | 3 systems | page 1 firmed | 4 systems, 12+11+11+11 |
+| BWV 10.7, degraded scan | 6+7+6 | 6+7+5, one mid-barline | nothing: the barline was found | — |
+
+- **Fair Phyllis:** 43 measures of 43 in every part, where there were 14; the PDF in
+  `work/samples/Fair Phyllis SATB/` reads measure by measure, with its repeat and first and
+  second endings. Claude miscounted one system (3 for bars 17–20); Audiveris's 8 in the
+  third system of page 2 counts a courtesy time signature after the last barline, which the
+  export drops. 306 s, $0.05 for the count and $0.06 for the first-page check.
+- **Agni Parthene:** 67 measures of 67 without the firming of round 9: the count found the
+  lost system and the loop brought it back. Firming stays on for enlarged pictures, so that
+  the system is not lost without a key.
+- **BWV 10.7:** Audiveris found the barline between bars 14 and 15, missed the "C" time
+  signature, merged the two bars, and dropped bar 14's fermata chord. Drawing the barline
+  again would change nothing, so no second reading was spent; the log names the
+  mid-barline.
+
+Counting cost $0.045 to $0.055 for two pages and added no time, as it runs while Audiveris
+reads; a second reading took about a minute a page.
+
+### The owner's first reading of Fair Phyllis
+
+| Bars | Mistake | Cause |
+|---|---|---|
+| 7, 8 (and 42, 43) | the first and second endings missing | Audiveris read them, over the soprano, where they are printed; `merge_parts` keeps only endings that every part has (round 6, against Audiveris's stray brackets) |
+| 9 | the alto's C4 (`The`) missing, the bar a quarter short | Audiveris found no notehead there, before and after the second reading |
+
+- **Endings:** a first ending over measures in a row that ends on a repeat sign, with a
+  second from the next measure, is kept from any one part (`parts._paired`). On the saved
+  readings of all samples this adds the real endings of Fair Phyllis, Ave verum corpus
+  (43, 44), Mamma Mia (50, 51) and נועדת לי (4, 5), each checked in the original, and none
+  of Audiveris's stray brackets (Hurricane, You Will Be Found, Michtav le-achi, fly me to
+  the moon, All My Loving): those span measures far apart, or lack the repeat sign or the
+  second ending.
+- **The second ending is left open** on every score, as on scans Claude read since round 6
+  (`reader.open_endings`); three of the four print it open, נועדת לי closed.
+- Tested on page 1 only, at the owner's choice: `Fair Phyllis SATB - page 1.pdf` has the
+  brackets over bars 7 and 8; alto bar 9 still lacks its C.
+
+### Lessons
+
+Recorded in [design.md](design.md), "Decisions and lessons": a second reading needs a known
+cause; test a safety net by taking away the fix it backs up; a guard against noise drops
+real things too, so list what it drops on every saved sample. And in "Claude's reading":
+the count is a check, not an answer.
+
+### Still open
+
+- Fair Phyllis has not been read by the owner: its bars in 3 are read under 2/2 (the lone
+  "3" is not read), and some rhythms are misread.
+- The second reading reads the whole book, not only the pages changed, and knows two
+  changes only.
+- A mid-barline (BWV 10.7) is left to Claude's reading of a scan; on a notation program's
+  PDF nothing mends it.
+
+## Claude rereads the bars that do not add up on notation PDFs (round 11, 2026-11-18)
+
+The owner found the alto's C missing in Fair Phyllis bar 9. Image processing would not
+help: the page is drawn from the PDF, sharp and black on white, and Audiveris recorded no
+notehead, stem or ledger line there. The bar is a quarter short, though, and on the saved
+readings of the 13 notation-software samples 93 of 230 systems have such a bar (about 5
+cents a page if each were read, from nothing on Mamma Mia to $1.33 on Michtav le-achi).
+The owner set a cap of 20 cents a song.
+
+### What was built
+
+- `reader.unsure` finds the measures whose notes on some staff, as Audiveris read them,
+  end before or after the time signature's measure; the first and last may be short.
+- `read_again(printed=True)` sends Claude those systems, the most such measures first,
+  each with a note of which measures do not add up, until the next would pass `reader.CAP`
+  (reckoned at the costliest system so far, at least 8 cents). Every system is read once
+  before any second look. The measures left are logged.
+- `apply(only=...)` takes Claude's notes in those measures only. It reads them in
+  Audiveris's octaves where most notes that pair off are an octave apart: Audiveris can
+  miss the 8 under a tenor's clef, which the first-page check puts right later in the whole
+  part, so Claude's sounding pitches would have been moved twice. The measure's words stay;
+  Claude's syllables give way to the draft's (the PDF's) on each line where it sings as
+  many; its endings, repeat signs and chord symbols are not taken. Slurs and the clef
+  handling stay as for a notation PDF (`pipeline.whole`: only a scan read whole by Claude
+  keeps Claude's slurs).
+
+### Tests
+
+5 new unit tests (144 in all): the measures found, the syllables kept, the octaves, only
+the measures that do not add up rewritten, and the cap with the order of reading.
+
+| Run (page 1 only, at the owner's choice) | Systems read | Cost of the step | Result |
+|---|---|---|---|
+| Lida Rose | none: every measure adds up | 0 | the step not tested; 11 cents for the count and the first-page check |
+| Fair Phyllis | system 3 (bars 12–14), twice | $0.18 | bars 12–14 right in all four voices; bar 9 left at the cap |
+| Irish Blessing (the whole song) | systems 2 and 3 (bars 4, 10), once each | $0.14 | both right: notes, voices and words as printed |
+
+- **All My Loving** was asked for first, but it is a scan (no text in the PDF), where
+  Claude reads every system already; the saved readings showed which notation PDFs have
+  such bars on page 1, and the owner chose Irish Blessing.
+- **Irish Blessing, bars 4 and 10** (printed 5 and 11; the pickup is printed as bar 1):
+  in bar 4 Audiveris read the tenor's and the lead's two eighths as one sixteenth chord in
+  the tenor, in bar 10 split the lead in two voices and gave the tenor a quarter for its
+  dotted quarter. Claude's reading matches the original at five times the zoom; only those
+  two staff measures changed.
+
+- **Fair Phyllis, bars 12–14:** the soprano's dotted C crossing the barline (Mensurstrich)
+  is now a quarter tied to an eighth, the alto's half-note F likewise, and the bass's
+  "teraf" (the PDF's text, garbled) is "af-ter" again. At page size the soprano's "but"
+  looked level with the alto's and Claude's a beat late; at ten times the zoom the
+  soprano's rest is a whole rest, and Claude is right.
+- **The order of reading:** Claude's first reading of bars 12–14 did not add up, and its
+  second look used the money bar 9 needed. Second looks now wait until every system has
+  had its first; not yet run on the page.
+
+### Lessons
+
+Recorded in [design.md](design.md), "Decisions and lessons": pick the test page by where
+the step will act; under a cap, read every case once before reading any twice; judge a
+disputed note at full zoom.
+
+### Still open
+
+- Fair Phyllis bar 9 not yet reread: page 1 again would show it, with the new order.
+- The cap covers about two systems of Fair Phyllis's five; its bars in 3 (33–41) would be
+  read under 2/2.
+- The PDF's text can garble a word ("teraf"); Claude mends it only in the measures it reads.
+- Irish Blessing's last system lacks the tenor and lead's words (before this round too).

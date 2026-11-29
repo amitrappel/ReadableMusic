@@ -34,17 +34,17 @@ from .pagetext import (
     stacked_names,
     write_page_text,
 )
-from .parts import merge_parts, standardize_names
+from .parts import merge_parts, number_pickup, standardize_names
 from .pdf import fix_symbols, fix_text, has_text
 from .progress import Step
-from .reader import beam, open_endings, page_systems, read_again
+from .reader import SYSTEM_COST, beam, open_endings, page_systems, read_again
 from .staves import print_accidentals
+from .structure import settle, start
 from .tidy import clean_lyrics, drop_stray_lines, tidy
 from .vision import Reading, ask, correct
 
 MIN_STAFF_SHARE = 0.1  # pages with less staff evidence than this share of the best page may hold no music
 MIN_INTERLINE = 7  # pixels between staff lines in an uploaded image; the scans read well had 8 and more
-SYSTEM_COST = 0.08  # dollars, about, for Claude's reading of a system
 KEPT = "first page.json"  # Claude's first-page reading, kept by a run the check stopped for the next
 
 
@@ -120,6 +120,8 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
     pages = load_pages(inputs)
     first_page = pages[0]  # as printed, for Claude; sheet 1 of Audiveris's project
     log(f"{len(pages)} page(s) loaded, first page {pages[0].width}x{pages[0].height}")
+    # Claude counts the systems, staves and measures of each page while Audiveris reads them.
+    counting = start(pages)
     work = out_dir / "work"
     work.mkdir(parents=True, exist_ok=True)
     support = [staff_evidence(page)[1] for page in pages]
@@ -169,6 +171,8 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
         pages = music
         if support[0] < MIN_STAFF_SHARE * max(support):
             first_page = None  # Audiveris's first sheet is another page
+    # A staff or barline Audiveris missed is mended in its reading, where a change to the page helps.
+    mxls = settle(counting, mxls, work / f"{inputs[0].stem}.omr", pages, kept, interline, log)
     # The real lyrics, words, accidentals and ties are in the PDF's text and drawing;
     # sheet n must be page n.
     if text_pdf and len(pages) == len(support):
@@ -191,7 +195,9 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
     # On a scan Claude reads each system again, with Audiveris's reading as its draft, and
     # its chord symbols; a notation program prints them as text. Claude's pitches are as
     # printed, so the notes are read under the right clef and key before, not after. Where
-    # Audiveris's reading is too poor to be a draft, Claude reads the systems itself.
+    # Audiveris's reading is too poor to be a draft, Claude reads the systems itself. On a
+    # notation program's PDF it reads only the systems with measures that do not add up,
+    # for at most reader.CAP dollars, and those measures take its notes in Audiveris's octaves.
     rewritten, chords = set(), []
     if scanned:
         if reading and (changed := correct(mxls[0], reading, scan=True)):
@@ -207,12 +213,20 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
             log(f"Claude reads the systems itself, as Audiveris's reading is too poor to correct ({why})")
             rewritten, chords = read_fresh(mxls[0], omr, lambda: _sheets(inputs, kept), log)
         else:
-            rewritten, chords = read_again(mxls[0], omr, lambda: _sheets(inputs, kept), log)
-    elif len(pages) == len(support):
-        chords = text_chords(source, work / f"{source.stem}.omr", _measures(mxls[0]))
-    if reading and (reading.credits or reading.notes) and scanned:
-        # OCR takes a footnote close to the music for lyrics, and keeps only the rest of it.
-        replaced = (CREDITS if reading.credits else ()) + (("note", "rights") if reading.notes else ())
+            rewritten, chords = read_again(mxls[0], omr, lambda: _sheets(inputs, kept), log,
+                                           verses=bool(reading and reading.verses))
+    else:
+        if len(pages) == len(support):
+            chords = text_chords(source, work / f"{source.stem}.omr", _measures(mxls[0]))
+        # On a notation program's PDF Claude reads only the measures whose notes do not add up.
+        rewritten, _ = read_again(mxls[0], work / f"{source.stem}.omr", lambda: _sheets(inputs, kept), log,
+                                  verses=bool(reading and reading.verses), printed=True)
+    whole = scanned and bool(rewritten)  # every system read by Claude, its slurs and pitches its own
+    if reading and (reading.credits or reading.notes or reading.verses) and scanned:
+        # OCR takes a footnote close to the music for lyrics, and keeps only the rest of it;
+        # lines of verse above the first system it takes for footnotes.
+        notes = ("note", "rights") if reading.notes or reading.verses else ()
+        replaced = (CREDITS if reading.credits else ()) + notes
         items = [i for i in items if i.kind not in replaced] + reading.items(0)
     stacked = stacked_names(source) if text_pdf else {}
     log(Step("Putting the score together", "The staves of each system are joined into one part for each voice, "
@@ -224,19 +238,19 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
             beam(raw, rewritten)
         # Only the first score is known to start on the first page.
         places = measure_places(raw, interline) if n == 0 and len(pages) == len(support) else []
-        score = merge_parts(drop_stray_lines(raw), slurs=n == 0 and bool(rewritten))
-        if (clefs := fix_clefs(score, move=not rewritten)):
-            log(f"{'Gave' if rewritten else 'Reread'} {clefs} stretch(es) of music the clef of the rest of their part")
+        score = merge_parts(drop_stray_lines(raw), slurs=n == 0 and whole)
+        if (clefs := fix_clefs(score, move=not whole)):
+            log(f"{'Gave' if whole else 'Reread'} {clefs} stretch(es) of music the clef of the rest of their part")
         footnotes = standardize_names(score, stacked)
         score = drop_repeated_text(tidy(clean_lyrics(score)), items)
         if (directions := add_directions(score, items, places, points)):
             log(f"Printed {directions} direction(s) from above the staves")
         if n == 0 and (added := add_chords(score, chords)):
             log(f"Printed {added} chord symbol(s)")
+        number_pickup(score)  # after the directions, which are placed by Audiveris's numbers
         dest = out_dir / mxl.with_suffix(".musicxml").name
         score.write("musicxml", dest, makeNotation=False)  # Audiveris output is already notated
-        if n == 0 and rewritten:
-            open_endings(dest)
+        open_endings(dest)  # Claude's, or Audiveris's kept by merge_parts
         write_page_text(dest, items if n == 0 else [], footnotes)
         if n == 0 and reading and not scanned and (changed := correct(dest, reading)):
             log(f"Read again as Claude saw the first system: {changed}")

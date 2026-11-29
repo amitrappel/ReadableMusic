@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 import numpy as np
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 from PIL import Image, ImageOps
 
 # Audiveris works best with about 20-30 px between staff lines (docs/history.md, phase 0).
@@ -22,6 +23,14 @@ MARGIN_GAP = 3.0  # empty interlines that separate the music from titles and foo
 MAX_ABOVE = 6.0  # interlines above the first staff line for chord names, tempo marks, ...
 MAX_BELOW = 10.0  # interlines below the last staff line for low notes and several verses
 MIN_MATCHES_SHARE = 0.2  # staff matches needed, as a share of the sampled columns
+FIRM_FROM = 2.0  # a picture enlarged this many times or more has its thin lines firmed
+PICTURE_SHARE = 0.2  # share of a PDF page that a picture covers where the page is one
+INK = 40  # darkness, of 255, from which a pixel of an enlarged picture is ink
+HALO = 0.15  # interlines of fainter ink on either side of a line, which go with it
+WIDE = 2.0  # interlines from which ink along a row is a line: noteheads, dots and letters are narrower
+TALL = 3.1  # and down a column: stems 3.2 and more with their heads, barlines 4; accidentals are 3 at most
+THIN = 0.45  # interlines: a run of ink across a line up to this long is the line
+CHUNK = 256  # columns firmed at a time, which keeps the arrays small
 
 
 # Loading
@@ -42,7 +51,25 @@ def _render(page: pdfium.PdfPage, dpi: float) -> Image.Image:
 def _load_pdf(path: Path) -> list[Image.Image]:
     pdf = pdfium.PdfDocument(path)
     dpi = _pdf_dpi(pdf)
-    return [_render(pdf[i], dpi) for i in range(len(pdf))]
+    pages = []
+    for i in range(len(pdf)):
+        page = _render(pdf[i], dpi)
+        if (native := _picture_dpi(pdf[i])) and dpi >= FIRM_FROM * native:
+            page = firm_lines(page, TARGET_INTERLINE)
+        pages.append(page)
+    return pages
+
+
+def _picture_dpi(page: pdfium.PdfPage) -> float | None:
+    """The resolution of the picture a PDF page holds its music in (a scan, or a screenshot
+    pasted into a document), None where no picture covers a good part of the page."""
+    width, height = page.get_size()
+    dpi, largest = None, PICTURE_SHARE * width * height
+    for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]):
+        left, bottom, right, top = obj.get_bounds()
+        if (right - left) * (top - bottom) > largest:
+            dpi, largest = obj.get_metadata().horizontal_dpi, (right - left) * (top - bottom)
+    return dpi or None
 
 
 def _pdf_dpi(pdf: pdfium.PdfDocument) -> int:
@@ -72,7 +99,8 @@ def load_pages(inputs: list[Path]) -> list[Image.Image]:
     if images:
         interline = image_interline(images)
         k = min(max(TARGET_INTERLINE / interline, MIN_SCALE), MAX_SCALE) if interline else 1.0
-        scaled = {id(img): _resize(img, k) for img in images}
+        scaled = {id(img): firm_lines(_resize(img, k), interline * k) if k >= FIRM_FROM else _resize(img, k)
+                  for img in images}
         pages = [scaled.get(id(p), p) for p in pages]
     return [_resize(p, min(1.0, (MAX_PIXELS / (p.width * p.height)) ** 0.5)) for p in pages]
 
@@ -95,6 +123,85 @@ def _resize(img: Image.Image, k: float) -> Image.Image:
     if abs(k - 1) < 0.01:
         return img
     return img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+
+
+def firm_lines(img: Image.Image, interline: float) -> Image.Image:
+    """An enlarged picture smears a thin line that fell between two rows of its pixels over
+    both, pale, and twice as thick as the others once Audiveris turns it black, which it then
+    does not take for a staff line: with one line short, a whole system was lost (Agni
+    Parthene, a 102 DPI screenshot). Each short run of ink across a line becomes a black run
+    that holds as much ink, centred where it was, so that every line is as thick as its ink,
+    with the fainter ink around it (a pale band left beside a line becomes a stub that
+    Audiveris reads as a tenuto). The lines along the rows (staff lines, ledger lines, ties)
+    are firmed first, then those down the columns (barlines, stems): next to black staff
+    lines, Audiveris broke pale barlines into dashes and lost them."""
+    a = _firm_lines(np.asarray(img.convert("L")), interline, WIDE)
+    return Image.fromarray(_firm_lines(a.T, interline, TALL).T)
+
+
+def _firm_lines(a: np.ndarray, interline: float, line: float) -> np.ndarray:
+    """a with its lines along the rows firmed. Only lines are, runs down a column all of
+    whose ink goes on along its row for line interlines: a dot that fell between two
+    columns would lose half its height, a stem half its length, and a stem or a notehead on
+    a line would be cut by it. The fainter ink goes with a line only up to the next ink,
+    which keeps a dot apart from the line under it: joined, Audiveris reads no dot."""
+    ink = a < 255 - INK
+    wide = np.zeros_like(ink)
+    for y in range(0, a.shape[0], CHUNK):
+        flat = _rows(ink[y:y + CHUNK], False)
+        starts, ends = _runs(flat)
+        long = ends - starts >= line * interline
+        wide[y:y + CHUNK] = _cover(starts[long], ends[long], flat.size).reshape(-1, a.shape[1] + 1)[:, :-1]
+    out = a.copy()
+    for x in range(0, a.shape[1], CHUNK):
+        out[:, x:x + CHUNK] = _firm(a[:, x:x + CHUNK], wide[:, x:x + CHUNK], THIN * interline,
+                                    round(HALO * interline))
+    return out
+
+
+def _rows(a: np.ndarray, end) -> np.ndarray:
+    """The rows of a, each followed by end, as one flat array: no run crosses from a row to the next."""
+    out = np.full((a.shape[0], a.shape[1] + 1), end, dtype=a.dtype)
+    out[:, :-1] = a
+    return out.ravel()
+
+
+def _runs(flat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Where each run of True values in flat starts, and where it ends (one past its last)."""
+    edges = np.diff(flat.astype(np.int8), prepend=0, append=0)
+    return np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+
+
+def _firm(a: np.ndarray, wide: np.ndarray, longest: float, halo: int) -> np.ndarray:
+    """a with the short runs of ink down each column that are all wide firmed."""
+    h, w = a.shape
+    flat = _rows(255.0 - a.T, 0.0)  # the darkness of the columns, as rows
+    starts, ends = _runs(flat > INK)
+    narrow = np.concatenate(([0], np.cumsum(~_rows(wide.T, True))))
+    lines = (ends - starts <= longest) & (narrow[ends] == narrow[starts])
+    # With the fainter ink around them, up to the next ink and within their column.
+    column = starts // (h + 1) * (h + 1)
+    before, after = np.concatenate(([0], ends))[:-1], np.concatenate((starts, [flat.size]))[1:]
+    starts = np.maximum.reduce([starts - halo, before, column])[lines]
+    ends = np.minimum.reduce([ends + halo, after, column + h])[lines]
+    total = np.concatenate(([0.0], np.cumsum(flat)))
+    moment = np.concatenate(([0.0], np.cumsum(flat * np.arange(flat.size))))
+    mass = total[ends] - total[starts]
+    length = np.maximum(np.rint(mass / 255), 1).astype(np.int64)  # a faint line stays a line
+    # floor, not rint: rint rounds halves to even, which zigzags a line centred between two pixels
+    first = np.floor((moment[ends] - moment[starts]) / mass - (length - 1) / 2 + 0.5).astype(np.int64)
+    first = np.clip(first, starts, ends - length)
+    flat[_cover(starts, ends, flat.size)] = 0
+    flat[_cover(first, first + length, flat.size)] = 255
+    return (255 - flat.reshape(w, h + 1)[:, :h].T).astype(np.uint8)
+
+
+def _cover(starts: np.ndarray, ends: np.ndarray, size: int) -> np.ndarray:
+    """Which of size places lie in one of the runs starts[i]..ends[i]."""
+    edges = np.zeros(size + 1, dtype=np.int64)
+    np.add.at(edges, starts, 1)
+    np.add.at(edges, ends, -1)
+    return np.cumsum(edges[:-1]) > 0
 
 
 def _load_image(path: Path) -> list[Image.Image]:

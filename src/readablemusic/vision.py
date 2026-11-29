@@ -49,6 +49,9 @@ Report what is printed there, not what convention would suggest:
 - Any other text printed on the page outside the music, such as footnotes, sources and
   copyright lines, each paragraph as written. Leave out page numbers, part names and the
   text within the music (lyrics, chord symbols, tempo and other directions).
+- Whether the words to be sung are printed above the systems as lines of verse, one line
+  for each verse, as some hymn sheets print them, instead of syllable by syllable under the
+  notes: true or false.
 - How well the notes, rests and lyrics of the whole page can be read in this image:
   "clear" if all of them for sure, "partly" if some not for sure, "poor" if many not. And
   what in the image itself makes it hard, if anything, a few words each: blur, too few
@@ -68,10 +71,11 @@ SCHEMA = {
         "time": {"type": "string"},
         **{kind: {"type": "string"} for kind in CREDIT_KINDS},
         "notes": {"type": "array", "items": {"type": "string"}},
+        "verses": {"type": "boolean"},
         "legibility": {"type": "string", "enum": list(LEGIBILITY)},
         "problems": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["staves", "fifths", "time", *CREDIT_KINDS, "notes", "legibility", "problems"],
+    "required": ["staves", "fifths", "time", *CREDIT_KINDS, "notes", "verses", "legibility", "problems"],
     "additionalProperties": False,
 }
 
@@ -85,6 +89,7 @@ class Reading:
     notes: tuple[str, ...] = ()  # footnotes, sources, copyright
     legibility: str = "clear"  # of the whole page, one of LEGIBILITY
     problems: tuple[str, ...] = ()  # what in the image makes it hard to read
+    verses: bool = False  # the words are printed above the systems as lines of verse
 
     def items(self, page: int) -> list[Item]:
         return [Item(kind, text, page, (0, 0, 0, 0), 0) for kind, text in self.credits.items()] + \
@@ -139,7 +144,7 @@ def ask(page: Image.Image, omr: Path, log=print) -> Reading | None:
         return Reading([s["clef"] for s in got["staves"]], got["fifths"], got["time"],
                        {kind: got[kind].strip() for kind in CREDIT_KINDS if got[kind].strip()},
                        tuple(" ".join(n.split()) for n in got["notes"] if n.strip()),
-                       got["legibility"], tuple(p.strip() for p in got["problems"] if p.strip()))
+                       got["legibility"], tuple(p.strip() for p in got["problems"] if p.strip()), got["verses"])
     except Exception as e:  # the score is complete without this step
         log(f"Could not ask Claude about the first page: {e}")
         return None

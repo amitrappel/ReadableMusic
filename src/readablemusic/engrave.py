@@ -32,6 +32,12 @@ CREDIT_TEXT = re.compile(
 # Chord symbols nest each piece in a tspan, accidentals in Verovio's music font.
 CHORD_TEXT = re.compile(r'(<g [^>]*class="harm"[^>]*>\s*<text [^>]*?)font-size="0px">(.*?)</text>', re.S)
 CHORD_PIECE = re.compile(r'<tspan (font-family="Leipzig" )?font-size="([\d.]+)px">([^<]*)</tspan>')
+# A tempo mark starts with its note in Verovio's music font, which reportlab lacks: a black box.
+TEMPO_TEXT = re.compile(r'(<g [^>]*class="tempo"[^>]*>\s*)<text x="([\d.]+)" y="([\d.]+)" font-size="0px">(.*?)</text>',
+                        re.S)
+MUSIC_FONT = "Leipzig"  # Verovio's, whose glyphs it ships as outlines
+GLYPH = re.compile(r'<path transform="scale\(1,-1\)" d="([^"]+)"')
+ADVANCE = re.compile(r'<g c="([0-9A-F]{4})"[^>]* h-a-x="([\d.]+)"')
 CHORD_ACCIDENTALS = {"": "b", "": "", "": "#", "𝄫": "bb", "𝄪": "x"}  # as in chord charts
 TITLE_SCALE = 1.5  # Verovio prints all credits at one size; the title is the bold one
 STAFF_GAP = 16  # Verovio units (half a staff space): least space between staves of a system
@@ -58,13 +64,45 @@ for _weight, _file in (("normal", "DavidLibre-Regular.ttf"), ("bold", "DavidLibr
         register_font(TEXT_FONT, str(FONTS / _file), _weight, _style, rlgFontName=_file[:-4])
 
 
+def _glyphs() -> dict[str, tuple[str, float]]:
+    """The outline and advance, in thousandths of the font size, of each glyph of Verovio's
+    music font, by character."""
+    if not hasattr(_glyphs, "found"):
+        data = Path(verovio.toolkit(False).getResourcePath())
+        advances = ADVANCE.findall((data / f"{MUSIC_FONT}.xml").read_text(encoding="utf-8"))
+        _glyphs.found = {chr(int(code, 16)): (m.group(1), float(width)) for code, width in advances
+                         if (f := data / MUSIC_FONT / f"{code}.xml").is_file()
+                         and (m := GLYPH.search(f.read_text(encoding="utf-8")))}
+    return _glyphs.found
+
+
+def _tempo(m: re.Match) -> str:
+    """A tempo mark with its notes drawn as outlines, then its text ("♩ = 100")."""
+    head, x, y, body = m.groups()
+    pieces = CHORD_PIECE.findall(body)
+    glyphs = _glyphs()
+    if not pieces or not pieces[0][0] or any(c not in glyphs for c in pieces[0][2] if c.strip()):
+        return m.group(0)
+    x, y, size, out = float(x), float(y), float(pieces[0][1]), [head]
+    for c in pieces[0][2]:
+        if c in glyphs:
+            d, advance = glyphs[c]
+            out.append(f'<path transform="translate({x:g},{y:g}) scale({size / 1000:g},{-size / 1000:g})" d="{d}"/>')
+            x += advance * size / 1000
+    rest = [(size, text) for music, size, text in pieces[1:] if not music]
+    if rest:
+        out.append(f'<text x="{x:g}" y="{y:g}" font-size="{rest[0][0]}px">{"".join(t for _, t in rest)}</text>')
+    return "".join(out)
+
+
 def _for_reportlab(svg: str) -> str:
     """Adapt Verovio's SVG text to reportlab.
 
     Verovio asks for Times, which svglib always maps to the built-in Latin-only font, so
     the family is renamed. Text with Hebrew is put in display order, since reportlab draws
     all text left to right. The credits' and chord symbols' nested text is flattened, with
-    the chords' accidentals as letters: the text font has no flat sign.
+    the chords' accidentals as letters: the text font has no flat sign. The notes of tempo
+    marks are drawn as outlines.
     """
     def flip(m: re.Match) -> str:
         return f">{get_display(m.group(1))}<"
@@ -82,6 +120,7 @@ def _for_reportlab(svg: str) -> str:
         text = "".join("".join(CHORD_ACCIDENTALS.get(c, c) for c in piece) for _, _, piece in pieces)
         return f'{m.group(1)}font-size="{size}px">{text}</text>'
     svg = CHORD_TEXT.sub(chord, svg)
+    svg = TEMPO_TEXT.sub(_tempo, svg)
     return HEBREW_TEXT.sub(flip, svg)
 
 

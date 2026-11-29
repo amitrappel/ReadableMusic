@@ -25,6 +25,12 @@ then checked against Audiveris's:
   measure heads against the lines that Claude judges by eye (אתה הצבת), unless they clash
   more with the other voices (האדון הרופא).
 
+On a notation program's PDF Audiveris reads most notes right, and the PDF's text gives the
+words. There Claude reads only the systems where a measure's notes on some staff do not add
+up to the time signature (Fair Phyllis, bar 9: the alto's C missed), those with the most
+such measures first, for at most CAP dollars a song; only those measures take its notes, in
+Audiveris's octaves, and keep their words, the PDF's syllables, endings and repeat signs.
+
 About 7 cents a system; runs only with ANTHROPIC_API_KEY. Any failure keeps Audiveris's reading.
 """
 
@@ -51,15 +57,18 @@ from .musicxml import (
     onsets,
     parse,
     running,
-    several_staves,
+    one_staff_parts,
     systems_of,
     unparse,
 )
 from .progress import Step
 
+SYSTEM_COST = 0.08  # dollars, about, for Claude's reading of a system
+CAP = 0.20  # dollars a song for reading again the systems of a notation program's PDF
 MAX_ZOOM = 2.0  # a small system is enlarged at most this much
 MIN_TURN = 0.05  # degrees of slope below which a system is not turned level
 ABOVE, BELOW, LEFT, RIGHT = 7, 6, 4, 2  # interlines of page kept around a system's staves
+UNDER_PREVIOUS = 4  # interlines below the system above, past its stems, from which verses above a system start
 DIVISIONS = 24  # per quarter at least, so that triplets of 32nds fit
 TYPES = {1: "whole", 2: "half", 4: "quarter", 8: "eighth", 16: "16th", 32: "32nd"}
 DENOMINATOR = {name: den for den, name in TYPES.items()}
@@ -76,6 +85,8 @@ UNITS = {1: "wholes", 2: "halves", 4: "quarters", 8: "eighths", 16: "sixteenths"
 DYNAMICS = re.compile(r"p{1,4}|f{1,4}|mp|mf|sf|sfz|sfp|fp|fz|rfz")
 REHEARSAL = re.compile(r"[A-Z]\d?")  # a boxed letter; Claude lists chord symbols apart
 SIGNS = {"𝄋": "segno", "𝄌": "coda"}  # which the text font lacks
+BEATS = {"𝅗𝅥": "half", "♩": "quarter", "𝅘𝅥": "quarter", "♪": "eighth", "𝅘𝅥𝅮": "eighth"}  # and these notes
+METRONOME = re.compile(rf"({'|'.join(BEATS)})(\.?) ?= ?(\d{{2,3}})")  # "♩ = 100"
 
 FORMAT = """Format, one string per voice: events separated by ", ". An event is pitches, a duration and
 the syllables sung on it:
@@ -141,6 +152,20 @@ the page (it missed a barline), write both into it. {SYLLABLES}
 
 Draft:
 """
+
+VERSES = """The words of this system are not printed under its notes but above it, as lines of
+verse: the lines above its top staff, one line for each verse. Sing them to the melody, the
+top voice of staff 1, and to no other voice: give each of its notes its syllable from each
+line, line 1 in the first slot, line 2 in the second and so on, as if the lines were printed
+under the staff. Split the words into syllables; where a line has fewer syllables than the
+melody has notes, hold a syllable over two notes or more, as the words and the tune ask,
+and leave the brackets out on the notes it is held over. Where the tune leaves a choice,
+put the stressed syllables of the words on strong beats."""
+
+VERSE_PROMPT = PROMPT.replace("\nDraft:\n", f"\n{VERSES}\n\nDraft:\n")
+
+LOOK = """In measure(s) {} the draft's notes do not add up to the time signature on some staff:
+a note is likely missed or misread there. Look closely at those measures."""
 
 AGAIN = """Look again at these measures, at the flags, beams, dots and rests of their notes,
 and write out the whole system again:
@@ -259,13 +284,15 @@ def draft(parts: list[ET.Element], measures: list[int]) -> str:
 
 # The systems on the page
 
-def page_systems(omr: Path) -> list[tuple[int, int, tuple[int, int, int, int], float]]:
+def page_systems(omr: Path, verses: bool = False) -> list[tuple[int, int, tuple[int, int, int, int], float]]:
     """(sheet, picture width, box around the staves, slope of the staff lines) of every
-    system, in order."""
+    system, in order. With verses, the box reaches up to the system above, or to the top
+    of the page, for the lines of verse printed above the staves."""
     out = []
     for n, xml in enumerate(sheets(omr)):
         width, height = map(int, PICTURE.search(xml).groups())
         d = int(INTERLINE.search(xml).group(1))
+        above = 0  # where the room above the next system starts
         for system in re.findall(r"<system .*?</system>", xml, re.S):
             lines = "".join(re.findall(r"<lines>.*?</lines>", system, re.S))
             ys = [float(y) for y in re.findall(r'y="(\d+(?:\.\d+)?)"', lines)]
@@ -275,7 +302,10 @@ def page_systems(omr: Path) -> list[tuple[int, int, tuple[int, int, int, int], f
                 (x1, y1), *_, (x2, y2) = [tuple(map(float, p)) for p in
                                           re.findall(r'<point x="([\d.]+)" y="([\d.]+)"', line)]
                 slopes.append((y2 - y1) / (x2 - x1) if x2 > x1 else 0.0)
-            out.append((n, width, (max(0, min(a for a, _ in ends) - LEFT * d), max(0, int(min(ys) - ABOVE * d)),
+            top = max(0, int(min(ys) - ABOVE * d))
+            if verses:
+                top, above = min(top, above), int(max(ys) + UNDER_PREVIOUS * d)
+            out.append((n, width, (max(0, min(a for a, _ in ends) - LEFT * d), top,
                                    min(width, max(b for _, b in ends) + RIGHT * d),
                                    min(height, int(max(ys) + BELOW * d))),
                         sum(slopes) / len(slopes) if slopes else 0.0))
@@ -459,7 +489,8 @@ def _is_text(el: ET.Element) -> bool:
 def direction(text: str, above: bool) -> ET.Element:
     """A direction printing text, as dynamics where it is one ('mf'); a circled number ('①',
     which the text font lacks) as the number in a circle, a letter as a rehearsal mark in a
-    box ('A', which tidy.py would drop as a chord), a segno or coda sign as itself."""
+    box ('A', which tidy.py would drop as a chord), a segno or coda sign as itself, and a
+    metronome mark ('♩ = 100', whose note the text font lacks too) as one."""
     d = ET.Element("direction", placement="above" if above else "below")
     kind = ET.SubElement(d, "direction-type")
     if DYNAMICS.fullmatch(text):
@@ -470,6 +501,12 @@ def direction(text: str, above: bool) -> ET.Element:
         ET.SubElement(kind, "rehearsal", enclosure="square").text = text
     elif text in SIGNS:
         ET.SubElement(kind, SIGNS[text])
+    elif m := METRONOME.fullmatch(text):
+        metronome = ET.SubElement(kind, "metronome")
+        ET.SubElement(metronome, "beat-unit").text = BEATS[m.group(1)]
+        if m.group(2):
+            ET.SubElement(metronome, "beat-unit-dot")
+        ET.SubElement(metronome, "per-minute").text = m.group(3)
     else:
         ET.SubElement(kind, "words").text = text
     return d
@@ -521,17 +558,18 @@ def _close_ties(measure: ET.Element, following: ET.Element | None) -> None:
 
 
 def replace(measure: ET.Element, voices: list[list[dict]], tied_in: dict[int, set], fifths: int,
-            texts: list[tuple[int, ET.Element]] = (), open_words: dict[int, bool] | None = None) -> int:
+            texts: list[tuple[int, ET.Element]] = (), open_words: dict[int, bool] | None = None,
+            keep_words: bool = False) -> int:
     """Put the voices in place of the measure's notes, with their syllables, and texts
-    ((onset, direction)) in place of its words; other directions stay at their onsets.
-    Return the number of syllables."""
+    ((onset, direction)) in place of its words, or with keep_words beside them; other
+    directions stay at their onsets. Return the number of syllables."""
     old = onsets(measure)
-    for el in [c for c in measure if _is_text(c)]:
+    for el in [c for c in measure if _is_text(c) and not keep_words]:
         measure.remove(el)
     children = list(measure)
     music = [k for k, c in enumerate(children) if c.tag in ("note", "backup", "forward")]
     first, last = (music[0], music[-1]) if music else (len(children), len(children))
-    movable = sorted([(t, el) for t, el in old if el.tag in MOVABLE and not _is_text(el)
+    movable = sorted([(t, el) for t, el in old if el.tag in MOVABLE and (keep_words or not _is_text(el))
                       and first < children.index(el) <= last] + list(texts), key=lambda x: x[0])
     for el in [children[k] for k in music] + [el for _, el in movable if el in children]:
         measure.remove(el)
@@ -788,6 +826,62 @@ def _bars(part: ET.Element) -> list[Fraction]:
     return out
 
 
+def unsure(parts: list[ET.Element]) -> set[int]:
+    """The measures whose notes on some staff, as Audiveris read them, end before or after
+    the time signature's measure: a note missed or misread (Fair Phyllis, bar 9: the alto's
+    C). The first and last measures may be short."""
+    last, out = len(parts[0].findall("measure")) - 1, set()
+    for part in parts:
+        for k, (m, bar, d) in enumerate(zip(part.findall("measure"), _bars(part), running(part, "divisions", 1))):
+            ends = [t + int(n.findtext("duration") or 0) for t, n in onsets(m) if n.tag == "note"]
+            if ends and bar and (length := Fraction(max(ends), d)) != bar and not (length < bar and k in (0, last)):
+                out.add(k)
+    return out
+
+
+def keep_syllables(ours: list[list[dict]], theirs: list[list[dict]]) -> None:
+    """Give Claude's events the draft's syllables, in time order, on each line of words where
+    Claude sings as many: on a notation program's PDF they are the PDF's own."""
+    def sung(voices: list[list[dict]]) -> dict[int, list[tuple[int, int, dict]]]:
+        out: dict[int, list] = {}
+        for v, events in enumerate(voices):
+            t = 0
+            for ev in events:
+                for line, text in ev["lyrics"].items():
+                    if text.strip("-‐– "):
+                        out.setdefault(line, []).append((t, v, ev))
+                t += ev["duration"]
+        return {line: sorted(xs, key=lambda x: x[:2]) for line, xs in out.items()}
+    mine, draft_ = sung(ours), sung(theirs)
+    for line in mine.keys() & draft_.keys():
+        if len(mine[line]) == len(draft_[line]):
+            for (_, _, ev), (_, _, d) in zip(mine[line], draft_[line]):
+                ev["lyrics"][line] = d["lyrics"][line]
+
+
+def octaves(read: dict, drafted: dict) -> dict[int, int]:
+    """Octaves to add to Claude's pitches on each staff to have them as Audiveris read them,
+    where most of the notes that pair off are an octave apart: Audiveris can miss the 8 under
+    a tenor's treble clef, which vision.correct puts right later in the whole part (Fair
+    Phyllis). read: measure -> (staves, staff -> voices); drafted: measure -> staff -> voices."""
+    apart: dict[int, list[int]] = {}
+    for k, (_, voices) in read.items():
+        for s, vs in voices.items():
+            for ev, theirs in _pairs(vs, drafted.get(k, {}).get(s, [])):
+                apart.setdefault(s, []).append(min(map(_step, theirs)) - min(map(_step, ev["pitches"])))
+    out = {}
+    for s, steps in apart.items():
+        n = max((7, -7), key=steps.count)
+        if steps.count(n) > max(steps.count(0), len(steps) // 2):
+            out[s] = n // 7
+    return out
+
+
+def _shift(events: list[dict], n: int) -> None:
+    for ev in events:
+        ev["pitches"] = [p[:-1] + str(int(p[-1]) + n) for p in ev["pitches"]]
+
+
 def _slice(events: list[dict], start: Fraction, end: Fraction, divisions: int) -> list[dict]:
     out, t = [], Fraction(0)
     for ev in events:
@@ -882,8 +976,12 @@ def number_slurs(parts: list[ET.Element]) -> None:
             notations.remove(slur)
 
 
-def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict | None], log=print) -> tuple[set, list[Chord]]:
+def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict | None], log=print,
+          only: set[int] | None = None) -> tuple[set, list[Chord]]:
     """Write Claude's answers, one per system (None where there is none), into the parts.
+    With only, on a notation program's PDF, only those measures take Claude's notes, in
+    Audiveris's octaves, and keep their words; Claude's syllables give way to the draft's
+    where it sings as many, and its endings, repeat signs and chord symbols are not taken.
     Return the (part, measure) indices rewritten and the chord symbols by measure index."""
     divisions = [running(p, "divisions", 1) for p in parts]
     first_part = parts[0].findall("measure")
@@ -905,16 +1003,25 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
                 log(f"Measure {got['number']} kept as recognised: its voices do not add up")
                 continue
             read[k] = staves, voices
-    taken, bottoms = 0, [_bottoms(p) for p in parts]
-    for k, (staves, voices) in read.items():
-        drafted = {}
+    drafted = {}  # measure -> staff -> Audiveris's voices
+    for k, (_, voices) in read.items():
+        drafted[k] = {}
         for s in voices:
             d = divisions[s - 1][k]
             try:
-                drafted[s] = [parse_voice(", ".join(v), d) for v in voices_of(parts[s - 1].findall("measure")[k], d).values()]
+                drafted[k][s] = [parse_voice(", ".join(v), d) for v in voices_of(parts[s - 1].findall("measure")[k], d).values()]
             except ValueError:
-                drafted[s] = []
-        taken += measured(voices, drafted, {s: bottoms[s - 1][k] for s in voices})
+                drafted[k][s] = []
+    if only is not None:
+        for s, n in octaves(read, drafted).items():
+            log(f"Claude's notes on staff {s} taken an octave {'higher' if n > 0 else 'lower'}, as Audiveris read them")
+            for _, voices in read.values():
+                for v in voices[s]:
+                    _shift(v, n)
+        read = {k: v for k, v in read.items() if k in only}
+    taken, bottoms = 0, [_bottoms(p) for p in parts]
+    for k, (staves, voices) in read.items():
+        taken += measured(voices, drafted[k], {s: bottoms[s - 1][k] for s in voices})
     if taken:
         log(f"Kept {taken} pitch(es) of Audiveris's a step from Claude's")
     read, moved = split(parts, read, divisions)
@@ -930,7 +1037,8 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
     divisions = [running(p, "divisions", 1) for p in parts]
     fifths = [running(p, "key/fifths", 0) for p in parts]
     chords, endings, repeats, found = [], [], [], []  # found: (system, measure, quarters, staff, above, text)
-    for s, (numbers, answer) in enumerate(zip(numbered, answers)):
+    marked = answers if only is None else [None] * len(answers)  # where Claude's marks are taken
+    for s, (numbers, answer) in enumerate(zip(numbered, marked)):
         if not answer:
             continue
         chords += [Chord(*place(numbers[c["measure"]], c["quarters"]), c["symbol"]) for c in answer["chords"]
@@ -959,7 +1067,7 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
             return k + 1, 0.0, first[0]["duration"] / divisions[staff - 1][k + 1]
         return now
 
-    for numbers, answer in zip(numbered, answers):
+    for numbers, answer in zip(numbered, marked):
         for w in (answer or {}).get("wedges", []):  # asked for where Claude reads a system itself
             if w["measure"] in numbers and w["last"] in numbers and 1 <= w["staff"] <= len(parts):
                 (k, q), (end, stop) = place(numbers[w["measure"]], w["quarters"]), place(numbers[w["last"]], w["end"])
@@ -992,9 +1100,16 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
             length = sum(ev["duration"] for ev in ours[0])
             here = [(min(max(round(q * divisions[p][k]), 0), length), el) for q, el in texts.get((p, k), [])]
             words += sum(el.find("direction-type/wedge") is None for _, el in here)
+            if only is not None:
+                try:
+                    keep_syllables(ours, [parse_voice(", ".join(v), divisions[p][k])
+                                          for v in voices_of(m, divisions[p][k], syllables=True).values()])
+                except ValueError:
+                    pass
             # A tie over the barline ends on its pitch, in whichever voice Claude put it.
             held = set().union(*ties_out(part.findall("measure")[k - 1]).values()) if k else set()
-            sung += replace(m, ours, {v: held for v in range(1, len(ours) + 1)}, fifths[p][k], here, open_words[p])
+            sung += replace(m, ours, {v: held for v in range(1, len(ours) + 1)}, fifths[p][k], here, open_words[p],
+                            keep_words=only is not None)
             rewritten.add((p, k))
     for p, part in enumerate(parts):
         measures = part.findall("measure")
@@ -1002,17 +1117,22 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
             if (p, k) in rewritten or (p, k + 1) in rewritten:
                 _close_ties(m, measures[k + 1] if k + 1 < len(measures) else None)
     number_slurs(parts)
-    added = add_endings(parts, endings, {moved[k][0] + j for numbers, answer in zip(numbered, answers) if answer
+    added = add_endings(parts, endings, {moved[k][0] + j for numbers, answer in zip(numbered, marked) if answer
                                          for k in numbers.values() for j in range(moved[k][2])}), add_repeats(parts, repeats)
     log(f"Claude's reading: {changed} staff measure(s) with other notes, {sung} syllable(s), {words} word(s), "
         f"{added[0]} ending(s), {added[1]} repeat sign(s) added")
     return rewritten, chords
 
 
-def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]], log=print) -> tuple[set, list[Chord]]:
+def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]], log=print,
+               verses: bool = False, printed: bool = False) -> tuple[set, list[Chord]]:
     """Correct Audiveris's MusicXML file in place, system by system; load_sheets gives the
-    pages Audiveris read, as it read them. Return the (part, measure) indices rewritten,
-    for beaming, and the chord symbols by measure index."""
+    pages Audiveris read, as it read them. With verses, the words are printed above the
+    systems as lines of verse, which go under the melody. With printed, a notation
+    program's PDF, only the systems with measures that do not add up are read, those with
+    the most first, for at most CAP dollars, and only those measures change (see apply).
+    A part on several staves is written as one part a staff. Return the (part, measure)
+    indices rewritten, for beaming, and the chord symbols by measure index."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
         return set(), []
     try:
@@ -1020,36 +1140,67 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
 
         name, text = read_mxl(mxl)
         head, root = parse(text)
+        one_staff_parts(root)
         parts = root.findall("part")
-        if several_staves(root):
-            log("Not read again by Claude: a part is written on several staves")
-            return set(), []
-        systems, places = systems_of(root), page_systems(omr)
+        systems, places = systems_of(root), page_systems(omr, verses)
         if len(systems) != len(places):
             log(f"Not read again by Claude: {len(places)} systems on the pages, {len(systems)} in the score")
             return set(), []
         _rescale(root)
+        first_part = parts[0].findall("measure")
+        numbers = [{first_part[m].get("number"): m for m in measures} for measures in systems]
+        doubtful = unsure(parts) if printed else set(range(len(first_part)))
+        order = sorted((s for s, measures in enumerate(systems) if doubtful & set(measures)),
+                       key=lambda s: -len(doubtful & set(systems[s])) if printed else s)
+        if printed:
+            if not order:
+                log("Every measure adds up: Claude reads no system again")
+                return set(), []
+            log(f"Measures whose notes do not add up: {', '.join(n for ns in numbers for n, m in ns.items() if m in doubtful)}")
         pages = load_sheets()
         client = anthropic.Anthropic(timeout=600.0)
-        answers, again = [], 0
-        first_part = parts[0].findall("measure")
-        for k, (measures, (sheet, width, box, slope)) in enumerate(zip(systems, places), 1):
-            log(Step(f"Claude is checking system {k} of {len(systems)}", "Claude compares recognition's reading "
-                     "with the image, to correct the notes, lyrics and chord symbols it misread."))
+        answers, again, spent, guess, left, doubted = [None] * len(systems), 0, 0.0, SYSTEM_COST, [], []
+
+        def affordable() -> bool:
+            return not printed or spent + guess <= CAP
+        for s in order:
+            (sheet, width, box, slope), asked = places[s], {n: m for n, m in numbers[s].items() if m in doubtful}
+            if not affordable():
+                left.append(s)
+                continue
+            log(Step(f"Claude is checking system {s + 1} of {len(systems)}",
+                     "Some of its measures do not add up to the time signature, so Claude reads them off the page."
+                     if printed else "Claude compares recognition's reading with the image, to correct the notes, "
+                     "lyrics and chord symbols it misread."))
             page = pages[sheet]
-            image, written = level(page.crop(tuple(round(v * page.width / width) for v in box)), slope), draft(parts, measures)
-            answer = ask(client, image, written, log)
-            if answer and (wrong := doubts(answer, parts, {first_part[m].get("number"): m for m in measures})):
-                log(Step(f"Claude is checking system {k} again", "Some of its measures do not add up to the time "
-                         "signature, so Claude reads it once more."))
-                second = ask(client, image, written, log, answer, wrong)
-                again += 1
-                if second:
-                    answer = {**second, "cost": answer["cost"] + second["cost"]}
-            answers.append(answer)
-        log(f"Claude read {len(systems)} system(s) again, {again} of them twice (${sum(a['cost'] for a in answers if a):.2f})")
-        rewritten, chords = apply(parts, systems, answers, log)
-        if rewritten:
+            image, written = level(page.crop(tuple(round(v * page.width / width) for v in box)), slope), draft(parts, systems[s])
+            if printed:
+                written += "\n\n" + LOOK.format(", ".join(asked))
+            prompt = VERSE_PROMPT if verses else PROMPT
+            answer = ask(client, image, written, log, prompt=prompt)
+            if answer:
+                spent, guess = spent + answer["cost"], max(guess, answer["cost"])
+                if (wrong := doubts(answer, parts, asked)):
+                    doubted.append((s, image, written, wrong))
+            answers[s] = answer
+        # A second look where Claude's voices do not add up, once every system has had its first
+        # (Fair Phyllis: the second look at bars 12-14 left none for bar 9 under the cap).
+        for s, image, written, wrong in doubted:
+            if not affordable():
+                break
+            log(Step(f"Claude is checking system {s + 1} again", "Some of its measures do not add up to the time "
+                     "signature, so Claude reads it once more."))
+            second = ask(client, image, written, log, answers[s], wrong, VERSE_PROMPT if verses else PROMPT)
+            again += 1
+            if second:
+                spent += second["cost"]
+                answers[s] = {**second, "cost": answers[s]["cost"] + second["cost"]}
+        log(f"Claude read {len(order) - len(left)} system(s) again, {again} of them twice (${spent:.2f})")
+        if left:
+            log(f"Left as Audiveris read them, at the cap of ${CAP:.2f} a song: measure(s) "
+                + ", ".join(n for s in sorted(left) for n, m in numbers[s].items() if m in doubtful))
+        rewritten, chords = apply(parts, systems, answers, log, only=doubtful if printed else None)
+        if rewritten:  # with its parts on one staff each, as they were read
             write_mxl(mxl, name, unparse(head, root))
         return rewritten, chords
     except Exception as e:  # the score is complete without this step

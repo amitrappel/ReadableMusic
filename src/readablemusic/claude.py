@@ -1,7 +1,8 @@
 """What the steps that ask Claude share: the model, the images it is shown, its answers as
-JSON in a given form, and their cost. The steps are vision.py (the first page), reader.py
-(each system again, with Audiveris's reading as a draft) and fresh.py (each system where
-Audiveris read too little). They run only with ANTHROPIC_API_KEY set."""
+JSON in a given form, and their cost. The steps are structure.py (each page's systems and
+measures counted), vision.py (the first page), reader.py (each system again, with
+Audiveris's reading as a draft) and fresh.py (each system where Audiveris read too little).
+They run only with ANTHROPIC_API_KEY set."""
 
 import base64
 import io
