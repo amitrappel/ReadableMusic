@@ -40,7 +40,7 @@ from typing import Callable
 
 from PIL import Image
 
-from . import claude
+from . import claude, disputes
 from .audiveris import INTERLINE, PICTURE, read_mxl, sheet_systems, sheets, write_mxl
 from .chords import Chord
 from .musicxml import (
@@ -70,7 +70,10 @@ from .notation import (
     shared,
     spaces,
     spelled,
+    staff_step,
+    sung,
     ties_out,
+    timed,
     voices_of,
     wedge,
 )
@@ -309,10 +312,6 @@ def _bottoms(part: ET.Element) -> list[int]:
     return out
 
 
-def _step(pitch: str) -> int:
-    return "CDEFGAB".index(pitch[0]) + 7 * int(pitch[-1])
-
-
 def _class(pitch: str) -> int:
     step, alter, _ = spelled(pitch)
     return (SEMITONES[step] + alter) % 12
@@ -323,18 +322,6 @@ def _clashes(pitches: list[str], others: list[str]) -> int:
     return sum(min(d := (_class(a) - _class(b)) % 12, 12 - d) == 1 for a in pitches for b in others)
 
 
-def _timed(voices: list[list[dict]]) -> list[tuple[int, int, dict]]:
-    """(onset, end, event) of the voices' events with notes."""
-    out = []
-    for events in voices:
-        t = 0
-        for ev in events:
-            if ev["pitches"]:
-                out.append((t, t + ev["duration"], ev))
-            t += ev["duration"]
-    return out
-
-
 def _pairs(ours: list[list[dict]], theirs: list[list[dict]]) -> list[tuple[dict, list[str]]]:
     """Claude's events on a staff with the draft's pitches for each: in order, where the staff
     has one voice in both that sings as many notes, notes tied together being one (All My
@@ -343,30 +330,16 @@ def _pairs(ours: list[list[dict]], theirs: list[list[dict]]) -> list[tuple[dict,
     Claude's rhythm until then (האדון הרופא, bar 2: a triplet read for three eighths moved
     the rest of the voice)."""
     if len(ours) == len(theirs) == 1:
-        a, b = _sung(ours[0]), _sung(theirs[0])
+        a, b = sung(ours[0]), sung(theirs[0])
         return [(ev, d[0]["pitches"]) for group, d in zip(a, b) for ev in group] if len(a) == len(b) else []
     out = []
     for voice in ours:
-        starts = {t for t, _, _ in _timed([voice])}
-        for t, _, ev in _timed([voice]):
-            found = [d["pitches"] for other in map(lambda v: _timed([v]), theirs) for u, _, d in other
+        starts = {t for t, _, _ in timed([voice])}
+        for t, _, ev in timed([voice]):
+            found = [d["pitches"] for other in map(lambda v: timed([v]), theirs) for u, _, d in other
                      if u == t and len(d["pitches"]) == len(ev["pitches"]) and {w for w, _, _ in other if w <= t} <= starts]
             if len(found) == 1:
                 out.append((ev, found[0]))
-    return out
-
-
-def _sung(voice: list[dict]) -> list[list[dict]]:
-    """The notes of a voice, each the events tied together into it."""
-    out: list[list[dict]] = []
-    before = None
-    for ev in voice:
-        if ev["pitches"]:
-            if before and before["tie"] and before["pitches"] == ev["pitches"]:
-                out[-1].append(ev)
-            else:
-                out.append([ev])
-        before = ev if ev["pitches"] else None
     return out
 
 
@@ -381,19 +354,19 @@ def measured(read: dict[int, list[list[dict]]], drafted: dict[int, list[list[dic
     a lone note on a staff of one voice takes the draft's pitch. A note tied to another keeps
     its own: Audiveris reads a head with a tie under it a step low (All My Loving, bars 4 and
     6). Return the notes changed."""
-    timed = [(t, end, ev) for vs in read.values() for t, end, ev in _timed(vs)]
-    tied = {id(ev) for vs in read.values() for v in vs for group in _sung(v) for ev in group if len(group) > 1 or ev["tie"]}
+    sounding = [(t, end, ev) for vs in read.values() for t, end, ev in timed(vs)]
+    tied = {id(ev) for vs in read.values() for v in vs for group in sung(v) for ev in group if len(group) > 1 or ev["tie"]}
     changed = 0
     for s, vs in read.items():
         lone, bottom = len(vs) == len(drafted.get(s, [])) == 1, bottoms[s]
         for ev, theirs in _pairs(vs, drafted.get(s, [])):
-            ours, theirs = sorted(ev["pitches"], key=_step), sorted(theirs, key=_step)
-            if id(ev) in tied or len(ours) != len(theirs) or {_step(b) - _step(a) for a, b in zip(ours, theirs)} not in ({1}, {-1}) \
-                    or not all(bottom <= _step(x) <= bottom + 8 or bottom <= _step(y) <= bottom + 8
+            ours, theirs = sorted(ev["pitches"], key=staff_step), sorted(theirs, key=staff_step)
+            if id(ev) in tied or len(ours) != len(theirs) or {staff_step(b) - staff_step(a) for a, b in zip(ours, theirs)} not in ({1}, {-1}) \
+                    or not all(bottom <= staff_step(x) <= bottom + 8 or bottom <= staff_step(y) <= bottom + 8
                                for x, y in zip(ours, theirs)):
                 continue
-            t = next(t for t, _, e in timed if e is ev)
-            others = [p for u, end, e in timed if e is not ev and u <= t < end for p in e["pitches"]]
+            t = next(t for t, _, e in sounding if e is ev)
+            others = [p for u, end, e in sounding if e is not ev and u <= t < end for p in e["pitches"]]
             mine, draft = _clashes(ours, others), _clashes(theirs, others)
             if draft < mine or (draft == mine and lone and len(ours) == 1):
                 ev["pitches"] = theirs
@@ -509,7 +482,7 @@ def unsure(parts: list[ET.Element]) -> set[int]:
 def keep_syllables(ours: list[list[dict]], theirs: list[list[dict]]) -> None:
     """Give Claude's events the draft's syllables, in time order, on each line of words where
     Claude sings as many: on a notation program's PDF they are the PDF's own."""
-    def sung(voices: list[list[dict]]) -> dict[int, list[tuple[int, int, dict]]]:
+    def syllables_of(voices: list[list[dict]]) -> dict[int, list[tuple[int, int, dict]]]:
         out: dict[int, list] = {}
         for v, events in enumerate(voices):
             t = 0
@@ -519,7 +492,7 @@ def keep_syllables(ours: list[list[dict]], theirs: list[list[dict]]) -> None:
                         out.setdefault(line, []).append((t, v, ev))
                 t += ev["duration"]
         return {line: sorted(xs, key=lambda x: x[:2]) for line, xs in out.items()}
-    mine, draft_ = sung(ours), sung(theirs)
+    mine, draft_ = syllables_of(ours), syllables_of(theirs)
     for line in mine.keys() & draft_.keys():
         if len(mine[line]) == len(draft_[line]):
             for (_, _, ev), (_, _, d) in zip(mine[line], draft_[line]):
@@ -535,7 +508,7 @@ def octaves(read: dict, drafted: dict) -> dict[int, int]:
     for k, (_, voices) in read.items():
         for s, vs in voices.items():
             for ev, theirs in _pairs(vs, drafted.get(k, {}).get(s, [])):
-                apart.setdefault(s, []).append(min(map(_step, theirs)) - min(map(_step, ev["pitches"])))
+                apart.setdefault(s, []).append(min(map(staff_step, theirs)) - min(map(staff_step, ev["pitches"])))
     out = {}
     for s, steps in apart.items():
         n = max((7, -7), key=steps.count)
@@ -690,12 +663,14 @@ def split(parts: list[ET.Element], read: dict, divisions: list[list[int]]) -> tu
 
 
 def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict | None], log=print,
-          only: set[int] | None = None) -> tuple[set, list[Chord]]:
+          only: set[int] | None = None, look: Callable | None = None) -> tuple[set, list[Chord]]:
     """Write Claude's answers, one per system (None where there is none), into the parts.
     With only, on a notation program's PDF, only those measures take Claude's notes, in
     Audiveris's octaves, and keep their words; Claude's syllables give way to the draft's
     where it sings as many, and its endings, repeat signs and chord symbols are not taken.
-    Return the (part, measure) indices rewritten and the chord symbols by measure index."""
+    look (disputes.ask, its places and what surrounds them given) says which reading is right
+    where Claude's and the draft's differ. Return the (part, measure) indices rewritten and
+    the chord symbols by measure index."""
     divisions = [running(p, "divisions", 1) for p in parts]
     first_part = parts[0].findall("measure")
     numbered = [{first_part[k].get("number"): k for k in measures} for measures in systems]
@@ -742,6 +717,14 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
             taken += measured(voices, drafted[k], {s: bottoms[s - 1][k] for s in voices})
     if taken:
         log(f"Kept {taken} pitch(es) of Audiveris's a step from Claude's")
+    fifths, ends = [running(p, "key/fifths", 0) for p in parts], {measures[-1] for measures in systems}
+    if (carried := disputes.carry(read, ends)):
+        log(f"Gave {carried} note(s) the accidental of the note tied to them")
+    if look and (places := disputes.find(read, drafted, fifths, ends)):
+        for place in disputes.settle(places, look(places, read, bottoms, fifths)):
+            log(f"Measure {first_part[place.measure].get('number')}, staff {place.staff}: {'+'.join(place.theirs)}"
+                f"{' tied over the barline' if place.before else ''}, not {'+'.join(place.ours)}")
+        disputes.carry(read, ends)
     read, moved = split(parts, read, divisions)
     if (cut := sum(n - 1 for _, _, n in moved.values())):
         log(f"Added {cut} barline(s) that Audiveris missed")
@@ -816,7 +799,7 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
     for s in range(1, len(parts) + 1):
         notes = [ev for staves, voices in read.values() for ev in voices[s][0] if ev["pitches"]]
         duets.append(bool(notes) and sum(len(ev["pitches"]) > 1 for ev in notes) >= DUET_CHORDS * len(notes))
-    rewritten, changed, sung, words = set(), 0, 0, 0
+    rewritten, changed, syllables, words = set(), 0, 0, 0
     open_words: list[dict[int, bool]] = [{} for _ in parts]  # per part, the lines that end in a word cut short
     for k in sorted(read):
         staves, voices = read[k]
@@ -837,7 +820,7 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
                     pass
             # A tie over the barline ends on its pitch, in whichever voice Claude put it.
             held = set().union(*ties_out(parts[precedes.get((p, k), p)].findall("measure")[k - 1]).values()) if k else set()
-            sung += replace(m, ours, {v: held for v in range(1, len(ours) + 1)}, fifths[p][k], here, open_words[p],
+            syllables += replace(m, ours, {v: held for v in range(1, len(ours) + 1)}, fifths[p][k], here, open_words[p],
                             keep_words=only is not None)
             rewritten.add((p, k))
     for p, part in enumerate(parts):
@@ -849,7 +832,7 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
     number_slurs(parts)
     added = add_endings(parts, endings, {moved[k][0] + j for numbers, answer in zip(numbered, marked) if answer
                                          for k in numbers.values() for j in range(moved[k][2])}), add_repeats(parts, repeats)
-    log(f"Claude's reading: {changed} staff measure(s) with other notes, {sung} syllable(s), {words} word(s), "
+    log(f"Claude's reading: {changed} staff measure(s) with other notes, {syllables} syllable(s), {words} word(s), "
         f"{added[0]} ending(s), {added[1]} repeat sign(s) added")
     return rewritten, chords
 
@@ -931,7 +914,13 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
         if left:
             log(f"Left as Audiveris read them, at the cap of ${CAP:.2f} a song: measure(s) "
                 + ", ".join(n for s in sorted(left) for n, m in numbers[s].items() if m in doubtful))
-        rewritten, chords = apply(parts, systems, answers, log, only=doubtful if printed else None)
+        def look(places: list, read: dict, bottoms: list[list[int]], fifths: list[list[int]]) -> list[str | None]:
+            if not affordable():
+                return [None] * len(places)
+            log(Step("Claude is comparing two readings", "Where its reading and recognition's have other notes, Claude "
+                     "looks at them enlarged."))
+            return disputes.ask(client, pages, omr, parts, systems, places, read, bottoms, fifths, log)
+        rewritten, chords = apply(parts, systems, answers, log, only=doubtful if printed else None, look=look)
         if rewritten:  # with its parts on one staff each, as they were read
             write_mxl(mxl, name, unparse(head, root))
         return rewritten, chords

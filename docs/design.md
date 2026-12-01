@@ -100,7 +100,10 @@ Decisions by the project owner:
    once before any second look, and the systems left at the cap are logged. Only
    those measures take its notes, in Audiveris's octaves (it can miss the 8 under a tenor's
    clef, which step 7 puts right in the whole part later); their words, the PDF's syllables
-   (where Claude sings as many), endings and repeat signs stay.
+   (where Claude sings as many), endings and repeat signs stay. Last, the notes where
+   Claude's reading and the draft have other pitches, and ties over a barline that both may
+   have missed, are cut from the page, one staff of a measure each, and shown to Claude
+   enlarged, all in one request (`disputes.py`, about 1 cent a place).
 10. **Putting the score together.** Audiveris makes a part for every staff it names
     differently; `parts.py` joins them into one part per voice, matching systems that show
     every staff by position and the others by name, clef and pitch, then gives the parts
@@ -133,6 +136,12 @@ harm: the score then stays as Audiveris read it.
 - Where nearly every note on a letter, all over a system, has an accidental that neither
   the key signature nor the draft gives it, Claude has misread the key, or Audiveris a new
   one: the system gets a second look too, and Claude's word then stands (`reader.off_key`).
+- Where Claude's notes and the draft's surely correspond and differ in pitch, neither is
+  taken for right: Claude sees the staff of that measure enlarged and says which of two
+  readings it shows, A or B, not knowing which is its own (`disputes.py`). The same is asked
+  where a note with an accidental the key lacks ends a measure and the next begins on its
+  line or space without one: a tie may be missed. A note tied to one before it keeps that
+  note's alteration, and is never asked about, as its accidental is not printed.
 - A measure that adds up to two bars, with an event at the barline, becomes two (a
   barline Audiveris missed). A whole bar that Claude wrote as a measure of its own, with a
   number the draft lacks, is put after the one before, and so parted again
@@ -187,6 +196,7 @@ harm: the score then stays as Audiveris read it.
 | `reader.py` | Claude's reading of each system of a scan, and of the systems of a notation program's PDF whose measures do not add up, with Audiveris's as a draft, checked against Audiveris's |
 | `notation.py` | the text notation Claude reads and writes a system in: Audiveris's reading written in it, and Claude's written back into the MusicXML |
 | `fresh.py` | Claude's reading of each system without a draft |
+| `disputes.py` | the notes where Claude's reading and the draft differ, shown to Claude enlarged |
 | `claude.py` | what the steps that ask Claude share: model, images, answers, cost; each answer kept for the replay |
 | `parts.py` | one part per voice; standard voice names |
 | `clefs.py` | short runs of measures in a misread clef |
@@ -364,6 +374,13 @@ Lessons from the rounds (newest last):
 - **Try a fix on every sample, however narrow it looks** (round 13). Counting tied notes once
   put one song's bar right and two right bars of another wrong; the replay of all samples
   showed it in two minutes.
+- **Two readers that differ are worth more than either: ask about the difference** (round
+  13). Rules for which of them to believe (a step apart, fewer clashes, one voice) were
+  right and wrong by turns for seven rounds. Shown the place enlarged, with both readings
+  and no word on whose they are, Claude judged all 45 right, in print and by hand.
+- **Look at what a paid request will show before sending it** (round 13). The list of places
+  held two chords tied in from the bar before, whose flat is not printed in their own: the
+  cut-out would have led Claude to a wrong "correction".
 - **Add up the figures of a report** (tidy-up). "12 songs whole, 8 to run again" was
   reported for 19 songs, one counted on both sides, until the write-up recounted them from
   the logs.

@@ -464,6 +464,20 @@ def test_the_second_look_is_at_the_key_too(tmp_path, monkeypatch):
     assert run("A4 4, A4 4, A4 4, A4 4")[1] == ["System 1: Claude's accidentals do not fit the key signature"]
 
 
+def test_the_other_reading_is_taken_where_claude_sees_it_enlarged():
+    part = fours([note("G4", "quarter", 24) * 4] * 2)
+    answer = answer_of((0, "G4 4, G4 4, Bb4 4, G4 4"), (1, "G4 1"))
+    looked, logged = [], []
+
+    def look(places, read, bottoms, fifths):
+        looked.append([(p.measure, p.ours, p.theirs) for p in places])
+        return ["theirs"]
+    apply([part], [[0, 1]], [answer], log=logged.append, look=look)
+    assert looked == [[(0, ["Bb4"], ["G4"])]]
+    assert voices_of(part.find("measure"), 24)["1"] == ["G4 4"] * 4
+    assert "Measure 0, staff 1: G4, not Bb4" in logged
+
+
 def test_a_request_that_fails_loses_its_own_system_only(tmp_path, monkeypatch):
     from readablemusic import claude, reader
     from readablemusic.audiveris import write_mxl

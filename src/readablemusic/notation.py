@@ -150,6 +150,37 @@ def parse_event(text: str, divisions: int) -> dict:
             "lyrics": {} if rest else {n: s.strip() for n, s in enumerate((words or "").split("|"), 1) if s.strip()}}
 
 
+def staff_step(pitch: str) -> int:
+    """The diatonic step of a pitch (C4 = 28), which is its line or space on the staff."""
+    return "CDEFGAB".index(pitch[0]) + 7 * int(pitch[-1])
+
+
+def timed(voices: list[list[dict]]) -> list[tuple[int, int, dict]]:
+    """(onset, end, event) of the voices' events with notes."""
+    out = []
+    for events in voices:
+        t = 0
+        for ev in events:
+            if ev["pitches"]:
+                out.append((t, t + ev["duration"], ev))
+            t += ev["duration"]
+    return out
+
+
+def sung(voice: list[dict]) -> list[list[dict]]:
+    """The notes of a voice, each the events tied together into it."""
+    out: list[list[dict]] = []
+    before = None
+    for ev in voice:
+        if ev["pitches"]:
+            if before and before["tie"] and before["pitches"] == ev["pitches"]:
+                out[-1].append(ev)
+            else:
+                out.append([ev])
+        before = ev if ev["pitches"] else None
+    return out
+
+
 def shared(events: list[dict]) -> list[list[dict]]:
     """The two voices of a measure that two parts sing on one staff, written as one voice.
     A lone note is sung by both and drawn with a stem up and a stem down, so the second

@@ -39,6 +39,8 @@ are skipped:
 - on scans it reads every system again, with Audiveris's reading as a draft, lyrics and
   chord symbols included (about 7 cents a system; `reader.py`), or alone where Audiveris
   read too little (about 8 cents a system; `fresh.py`);
+- where its reading of a system and Audiveris's have other notes, it looks at them enlarged
+  (about 1 cent a place, nothing where they agree; `disputes.py`);
 - on a notation program's PDF it reads again only the systems with measures that do not
   add up, for at most 20 cents a song (`reader.py`).
 

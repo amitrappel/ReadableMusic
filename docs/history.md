@@ -1441,3 +1441,30 @@ reading. Most of it is right. The mistakes:
 5 unit tests more (172). The replay of the 19 samples, from the kept answers, changed this
 song only, the notes listed above; אתה הצבת's bar 9, where the draft's D is right, is kept.
 The output has 786 of the 799 notes right, as many as Claude's answer; before, 777.
+
+### Where the two readings differ (step 18)
+
+- `disputes.py`: a place is where Claude and the draft have as many notes at the same time,
+  the draft's voice having kept to Claude's rhythm until then, or in the same order on a
+  staff of one voice, of other pitches; or where a tie over a barline may be missed. Each
+  staff of a measure with places is cut from the page at three times its size (Audiveris's
+  project says where), and all go to Claude in one request with the names of the staff's
+  lines, the key, and the two readings as A and B, Claude's own now one, now the other.
+- `carry`: a note tied to one before it takes its alteration; two flats of bar 39 came right
+  by that alone.
+- The kept answers stayed, and only the new request was sent:
+
+| Song | Places | Changed | Right | Cost |
+|---|---|---|---|---|
+| האדון הרופא | 16 | 9 | 16 | $0.18 |
+| All My Loving (printed) | 14 | 1 | 14 | $0.15 |
+| אתה הצבת (handwriting) | 14 | 0 | 14 | $0.12 |
+| Siyahamba | 1 | 0 | 1 | $0.03 |
+
+  Each place was checked against the page. On האדון הרופא all 13 wrong
+  notes came right: 799 of 799, by the answer key above. Where the draft was the noisy one
+  (bar 7, moved by a rest it missed) Claude kept its own. On All My Loving it saw that the
+  curve from D natural to D sharp over bar 8's barline is a slur, not a tie.
+- All My Loving was asked twice ($0.11 before, without the system of its joined bar).
+- 7 unit tests more (179). The replay of the 19 samples changed האדון הרופא and the one note
+  of All My Loving.
