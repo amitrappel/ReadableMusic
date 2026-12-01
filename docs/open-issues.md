@@ -2,8 +2,16 @@
 
 What is known to be wrong or missing, gathered from every round's "Still open" list in
 [history.md](history.md) and checked against the code and the later rounds, up to round 12
-(2026-11-29).
+(2026-11-29), with what the tidy-up after it left open (2026-12-01).
 Where an item names a sample, it was seen there.
+
+## The run of pages 1-2 (2026-11-29)
+
+Not whole, for lack of credit, the network or bugs since fixed, and to be run again (about
+$3): All My Loving, Irish Blessing, Michtav le-achi, האדון הרופא, נועדת לי, ניגע אל החלום
+and נערה במשקפים. Lida Rose lacks only Claude's count (about 5 cents). To run one again,
+delete its PDF in `work/samples/<input>/`, if it has one, then
+`uv run --env-file .env python -X utf8 eval/samples.py --inputs samples/pages-1-2 <name>`.
 
 ## Recognition (Audiveris)
 
@@ -35,6 +43,9 @@ Where an item names a sample, it was seen there.
 
 ## A notation program's PDF
 
+- **Measures Audiveris left out of a part** are written as rests (since 2026-11-29). A whole
+  rest adds up, so on these PDFs Claude does not read such a measure again for its own sake
+  and it stays empty; on scans Claude reads every system. The log names the measures.
 - **Music fonts not read:** MuseScore 2 (`MScore-20`, Somethin' Stupid) and LilyPond
   (`Emmentaler`, Fair Phyllis) use codes of their own for accidentals, and Ave verum
   corpus draws every symbol as a path. Their ties are read.
@@ -85,7 +96,7 @@ Where an item names a sample, it was seen there.
   that starts on a pickup at the end of the system above starts a note late; the
   syllables are its guess. Only `reader.py` reads verses, not `fresh.py`.
 - **Lines firmed in enlarged pictures** (round 9) change Siyahamba's input too (118 DPI,
-  enlarged 3 times); it has not been run since.
+  enlarged 3 times); it was run on 2026-11-29, but not compared with the original since.
 - **Part names on scans read through a draft** (`reader.py`): the first-page check asks
   Claude for each staff's label but does not use it, so unnamed parts are named from their
   clef and range.
@@ -108,5 +119,18 @@ Where an item names a sample, it was seen there.
   against the sizing table.
 - **No CAPTCHA and no volume:** a restart or redeploy loses jobs and results. See
   [deployment.md](deployment.md).
-- **The `hosting` branch** is still on GitHub, merged into `master` and unused; deleting it
-  was left to the owner.
+- **The `hosting` branch** is still on GitHub, with no commit that `master` lacks (checked
+  2026-12-01) and unused; deleting it was left to the owner.
+- **Pages without staff lines** stop with a message (since 2026-12-01) not yet seen on the
+  site itself; the command line's redirected output, now UTF-8, was not tried in PowerShell.
+
+## The code
+
+Seen in the tidy-up and left as they are:
+
+- **Two patterns for chord names**, `chords.CHORD_NAME` (a PDF's chord symbols) and
+  `pagetext.CHORD_SYMBOL` (the words on a page), take different names; joining them would
+  change results.
+- **`clefs.py` and `reread.py`** both read notes again under another clef: one undoes
+  Audiveris's misread clefs, the other follows the clef the user or Claude gave.
+- **`structure.py`** sets a variable it does not use (`new`; ruff F841).

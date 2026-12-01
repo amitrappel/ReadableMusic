@@ -209,12 +209,15 @@ ElementTree or as text.
   Audiveris results saved in `work/samples`, without Audiveris or Claude, into
   `work/replay/LABEL`. Two labels compared with `diff -r` show whether a change to the code
   changes any output. It takes each sample's reading named as its input in `--inputs`
-  (`samples/raw` unless given), and never asks Claude. Every run keeps Claude's answers (`work/claude/`, named for what was asked and by
-  a fingerprint of the request) and Audiveris's reading before Claude changed it
+  (`samples/raw` unless given), and never asks Claude. Every run keeps Claude's answers
+  (`work/claude/`, named for what was asked and by a fingerprint of the request) and
+  Audiveris's reading before Claude changed it
   (`work/<input> - audiveris.mxl`); from those, since 2026-11-29, the steps that ask Claude
   run again with the answers kept, so the steps after them are checked too, and a request
   the code now makes differently gets no answer, which shows. Older runs replay without
-  Claude, from the `.mxl` as Claude left it.
+  Claude, from the `.mxl` as Claude left it. It does not run the check before paying more
+  (step 8) nor Audiveris's second attempt without blank pages (step 4), which have unit
+  tests of their own.
 - `uv run python eval/build_set.py 6` then `uv run python eval/run.py`: six Bach chorales
   from music21 with known answers, rendered as four staves, as two shared staves, and as
   bad scans; scores notes (F1) and lyrics. Last measured in round 5 (notes/lyrics: satb
@@ -310,6 +313,25 @@ Lessons from the rounds (newest last):
   notation PDFs had been dropped since phase 1, not because they were wrong but because
   nobody had compared them with the originals; compared with the PDFs' curves, most were
   right, and the curves told which were not.
+- **A check must say what it skipped** (tidy-up, 2026-11-29). For three rounds the replay
+  passed over three samples without a word, and "all samples identical" meant 16 of 19.
+  Count the results against the inputs.
+- **Only a real run finds some bugs** (tidy-up). The replay starts from readings that once
+  worked. Two pages of every sample run with Claude showed three bugs; one of them had kept
+  Claude from every notation PDF with a percussion staff since round 11.
+- **One failure should cost one piece** (tidy-up). Where a step makes many paid requests, a
+  failed one loses its own system, not the systems already paid for.
+- **Keep paid answers, named by their request** (tidy-up). They make every later check of
+  the steps after Claude free, and show at once when a change alters what is asked.
+- **Stop before paying** (tidy-up). A check that can end a run comes before the first
+  request that costs money; the count of systems used to start before anything had looked
+  for staff lines.
+- **Before moving code the replay does not run, write its test, and run it on the old code
+  too** (tidy-up). Splitting the pipeline moved the stop for poor images and Audiveris's
+  second attempt, which no replay reaches. The second was noticed only after the split.
+- **Add up the figures of a report** (tidy-up). "12 songs whole, 8 to run again" was
+  reported for 19 songs, one counted on both sides, until the write-up recounted them from
+  the logs.
 
 ## How work is done
 

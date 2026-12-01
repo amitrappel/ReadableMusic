@@ -1249,3 +1249,85 @@ removed; a slur keeping its side.
 - A word the PDF prints without a hyphen stays two words ("oth er"), and words it prints
   without spaces stay one ("Welcometothenew").
 - Letters a font maps to control characters are lost (ניגע אל החלום: "זמ" for "זמן").
+
+## Order in the project again (2026-11-29 to 2026-12-01)
+
+Twelve rounds had left the code and the checks untidy. The owner asked for a review, then
+took its points one at a time, each described and approved before it was done, with its
+own commit on the branch `tidy-up`.
+
+### The checks
+
+- **The replay had skipped three samples** since round 10 (Fair Phyllis, Irish Blessing,
+  Lida Rose): it took the first `.mxl` of a sample's work folder, there a run of page 1
+  alone, found no input of that name and went on. The replays ran on 16 samples, not 19.
+  It now takes the reading named as its input.
+- **Claude's answers are kept** with each run (`work/claude/`), and Audiveris's reading
+  before Claude changes it. The replay gives each request its kept answer, so the steps
+  after Claude are checked too, at no cost; a request the code makes differently gets no
+  answer, which shows. Irish Blessing, run with Claude ($0.23) and replayed, came out byte
+  for byte the same.
+- **The old outputs were set aside** (`work/samples-before-2026-11-29`), and the first two
+  pages of every sample were run with Claude (`samples/pages-1-2`), the whole songs being
+  too long a run.
+
+### The run of pages 1-2 (2026-11-29, 37 minutes, $4.53)
+
+Eleven of the 19 samples came out whole: 01 אתה הצבת, Agni Parthene, Ave verum corpus,
+Siyahamba, Fair Phyllis, Fly Me to the Moon, Hurricane, Mamma Mia, Somethin' Stupid,
+Radioactive and You Will Be Found. Lida Rose lacks only Claude's count. The other seven:
+
+| Song | What is missing | Why |
+|---|---|---|
+| All My Loving | the whole output | crash: measures missing from a part |
+| Irish Blessing | the first-page check, Claude's second reading | the network |
+| Michtav le-achi | Claude's second reading | crash: percussion in the draft |
+| האדון הרופא | Claude's reading of the systems | the credit ran out at system 7 |
+| נועדת לי | all of Claude | the credit, and the percussion crash |
+| ניגע אל החלום, נערה במשקפים | all of Claude | the credit |
+
+### Bugs found and fixed
+
+- **One request that failed lost every system** (found by the run): six systems of האדון
+  הרופא, $0.58, were thrown away when the seventh found no credit. A failed request now
+  loses its own system, and a page Claude did not count is logged with the reason.
+- **Audiveris left measures out of one part** (the run; All My Loving, 13 measures for 15):
+  every later step takes a measure by its place, and joining the parts crashed.
+  `audiveris.complete_parts` writes a rest there.
+- **A key written again counted as a key change** (the replay of that fix), so a key
+  misread in one part stayed although Claude had read the right one.
+- **A percussion staff's notes crashed Claude's draft** (the run): since round 11, no
+  notation PDF with such a staff had its wrong measures read again.
+- **A blank page failed the whole book**, also as one page among others. Where no page has
+  any staff lines, the run now stops with a message that says so, before the paid count.
+- **Hebrew credits ended the command line on Windows** where its output was redirected.
+
+### The code
+
+No change to what the pipeline produces:
+
+- `audiveris.sheet_systems` reads a sheet's systems, staves and staff lines, which six
+  modules had read with patterns of their own.
+- `claude.available()` and `claude.client()` replace the key checks and clients written out
+  in four modules and the pipeline; a pitch is spelled in one place.
+- `notation.py` (529 lines), split out of `reader.py` (now 748), holds the text notation of
+  Claude's reading both ways. Its 82 definitions and the reader's moved as they were.
+- `pipeline.transcribe`, one function of 155 lines, calls a function for each step of
+  [design.md](design.md), marked with the steps' numbers; a `Book` holds what they share.
+
+### Tests
+
+161 unit tests (149 before). The replay of the 19 samples was identical before and after
+each change of the code's order, requests to Claude included. At the end it gives again 17
+of the run's 18 MusicXML files (part ids and the date aside); the other, האדון הרופא, now
+keeps the six systems that were paid for.
+
+The replay does not run the stop before paying more, nor Audiveris's second attempt without
+the pages that hold no staves. Each got a unit test, which the code before and after the
+split of the pipeline passes.
+
+### Still open
+
+- The seven songs above are to be run again (about $3), once there is credit.
+- The message for pages without staff lines has not been seen on the site, nor redirected
+  output tried in PowerShell.
