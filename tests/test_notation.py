@@ -5,6 +5,7 @@ from readablemusic.notation import (
     add_repeats,
     direction,
     draft,
+    metronomes,
     open_endings,
     parse_event,
     parse_voice,
@@ -160,6 +161,22 @@ def test_a_metronome_mark_is_written_as_one():
     assert (mark.findtext("beat-unit"), mark.findtext("per-minute")) == ("quarter", "100")
     assert direction("♩. = 60", above=True).find(".//beat-unit-dot") is not None
     assert direction("Slowly", above=True).findtext(".//words") == "Slowly"
+
+
+def test_a_tempo_with_a_range_or_about_is_a_metronome_mark(tmp_path):
+    # Poor Wayfaring Stranger and Imagine, whose note came out as a box.
+    xml = tmp_path / "s.musicxml"
+
+    def kinds(text):
+        xml.write_text("<?xml version='1.0'?><score-partwise><part id='P1'><measure number='1'><direction><direction-type>"
+                       f"<words>{text}</words></direction-type><sound/></direction></measure></part></score-partwise>", encoding="utf-8")
+        metronomes(xml)
+        root = ET.fromstring(xml.read_text(encoding="utf-8"))
+        return [(k.findtext("words"), k.findtext("metronome/per-minute")) for k in root.iter("direction-type")]
+    assert kinds("Rubato (♩ = 56-60)") == [("Rubato", None), (None, "56-60")]
+    assert kinds("Moderately slow (♩= ca. 72)") == [("Moderately slow", None), (None, "ca. 72")]
+    assert kinds("♩. = 60") == [(None, "60")]
+    assert kinds("Slowly") == [("Slowly", None)]
 
 
 def test_the_words_before_a_metronome_mark_are_words():

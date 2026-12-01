@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw
 
 from readablemusic import claude, pipeline
 from readablemusic.audiveris import AudiverisError, write_mxl
-from readablemusic.musicxml import inline_offsets, parse
+from readablemusic.musicxml import begin_parts, inline_offsets, parse
 from readablemusic.pipeline import PoorImage, _keep, _kept, _problems, transcribe
 from readablemusic.vision import Reading
 
@@ -27,7 +27,22 @@ def audiveris(image, out_dir):
     return [mxl]
 
 
+def test_with_claude_the_pixels_of_an_image_do_not_count(tmp_path, monkeypatch):
+    # Imagine, 4.4 pixels between its lines, was read without a mistake.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(pipeline, "start", lambda pages: None)
+
+    def audiveris_runs(*args):
+        raise AudiverisError("ran")
+    monkeypatch.setattr(pipeline.audiveris, "transcribe", audiveris_runs)
+    monkeypatch.setattr(pipeline, "read_scan_text", lambda pages, bands: [])
+    staves(tmp_path / "small.png", 5)
+    with pytest.raises(AudiverisError, match="ran"):
+        transcribe([tmp_path / "small.png"], tmp_path, log=lambda m: None, check=True)
+
+
 def test_an_image_with_too_few_pixels_is_stopped_before_audiveris(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(pipeline.audiveris, "transcribe", lambda *a: pytest.fail("Audiveris ran"))
     staves(tmp_path / "small.png", 5)
     with pytest.raises(PoorImage, match="5 pixels apart") as stop:
@@ -107,6 +122,22 @@ def test_a_scan_audiveris_reads_little_of_is_stopped_before_claude_reads_it(tmp_
     assert stop.value.cost is None
     # Claude's view of the first page waits for the run that goes on regardless.
     assert _kept(tmp_path / "out" / "work", [tmp_path / "page.png"]) == reading
+
+
+def test_a_part_the_first_system_does_not_show_begins_with_its_clef():
+    # Imagine: the solo enters on the second system, and its staff began without a clef.
+    def part(name, *measures):
+        return f"<part id='{name}'>" + "".join(f"<measure number='{k}'>{m}<note><rest/></note></measure>"
+                                               for k, m in enumerate(measures, 1)) + "</part>"
+    clef, key = "<clef><sign>G</sign><line>2</line></clef>", "<key><fifths>1</fifths></key>"
+    time = "<time><beats>4</beats><beat-type>4</beat-type></time>"
+    solo = part("P1", "<attributes><divisions>1</divisions></attributes>", "", f"<attributes>{key}{clef}</attributes>")
+    choir = part("P2", f"<attributes><divisions>1</divisions>{key}{time}{clef}</attributes>", "", "")
+    out = parse(begin_parts(f"<?xml version='1.0'?><score-partwise>{choir}{solo}</score-partwise>"))[1]
+    said = [[[el.tag for el in a] for a in m.findall("attributes")] for m in out.findall("part")[1].findall("measure")]
+    assert said == [[["divisions", "key", "time", "clef"]], [], [[]]]
+    same = f"<?xml version='1.0'?><score-partwise>{choir}</score-partwise>"
+    assert begin_parts(same) == same
 
 
 def test_a_direction_far_into_a_measure_of_fine_divisions_is_put_at_its_note():

@@ -45,3 +45,17 @@ def test_the_note_of_a_tempo_mark_is_drawn():
     out = _for_reportlab(svg)
     assert "Leipzig" not in out and 'transform="translate(100,200) scale(0.72,-0.72)"' in out
     assert re.search(r'<text x="[\d.]+" y="200" font-size="405px"> = 100</text>', out)
+
+
+def test_the_words_before_the_note_of_a_tempo_mark_do_not_lie_on_it():
+    # Poor Wayfaring Stranger: "Rubato (♩ = 56-60)", one text of Verovio's.
+    from readablemusic.engrave import _for_reportlab
+
+    def tspan(text, font=""):
+        return f'<tspan class="text"><tspan {font}font-size="{720 if font else 405}px">{text}</tspan></tspan>'
+    svg = ('<g id="t" class="tempo" xml:lang="it"><text x="100" y="200" font-size="0px">' + tspan("Rubato") + tspan(" ")
+           + '<tspan class="rend">' + tspan("", 'font-family="Leipzig" ') + "</tspan>" + tspan(" = ") + tspan("56-60") + "</text></g>")
+    out = _for_reportlab(svg)
+    texts = [(float(x), text) for x, text in re.findall(r'<text x="([\d.]+)" y="200" font-size="405px">([^<]*)</text>', out)]
+    note = float(re.search(r'translate\(([\d.]+),200\)', out).group(1))
+    assert [text for _, text in texts] == ["Rubato ", " = 56-60"] and 100 == texts[0][0] < note < texts[1][0] and note > 900

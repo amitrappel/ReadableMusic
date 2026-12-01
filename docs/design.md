@@ -82,7 +82,8 @@ Decisions by the project owner:
    About 5 cents.
 8. **The check before paying more** (web app; `--check` on the command line). A scan or
    photo stops, with the reasons and the cost of going on, where its staff lines are under
-   7 pixels apart, where Audiveris's reading is too poor to correct, or where Claude finds
+   7 pixels apart (without Claude only, which reads pages of 4.4), where Audiveris's reading
+   is too poor to correct, or where Claude finds
    the page poor. The user uploads a better image or reads it anyway.
 9. **Claude reads the systems of a scan** (with a key). Each system, cut from the page and
    turned level, goes to Claude with Audiveris's reading as text, one line per voice
@@ -142,6 +143,9 @@ harm: the score then stays as Audiveris read it.
   where a note with an accidental the key lacks ends a measure and the next begins on its
   line or space without one: a tie may be missed. A note tied to one before it keeps that
   note's alteration, and is never asked about, as its accidental is not printed.
+- Two short measures, the last of a system and the first of the next, that are a bar
+  together on every staff are one bar, which the break cuts in two; they are no mistake, and
+  are joined (`reader.broken`, `mend`).
 - A measure that adds up to two bars, with an event at the barline, becomes two (a
   barline Audiveris missed). A whole bar that Claude wrote as a measure of its own, with a
   number the draft lacks, is put after the one before, and so parted again
@@ -389,6 +393,52 @@ Lessons from the rounds (newest last):
 - **Add up the figures of a report** (tidy-up). "12 songs whole, 8 to run again" was
   reported for 19 songs, one counted on both sides, until the write-up recounted them from
   the logs.
+
+- **New files teach more than known ones** (round 15). Five pages never seen before showed
+  seven faults in an hour for $1.50: a tempo mark as a box, a staff without its clef, names
+  that Claude had read and nobody used. Add an unseen page to every round.
+- **A threshold belongs to the reader it was measured with** (round 15). 7 pixels between
+  staff lines is what Audiveris needs; it also stopped two pages of 4.4 that Claude read with
+  0 and 4 notes wrong of 180 and 150, and let pass one of 6 that it read worse. When a step
+  gets a new reader, measure its limits again.
+- **A check must know the good reasons for what it finds** (round 15). Siyahamba's bar 5 is
+  cut in two by a system break; the check that every bar adds up had Claude pad both halves,
+  where its first answer was right. Before asking for a correction, ask what else would
+  explain the find.
+- **Use what is already known before asking for more** (round 15). The part names were in an
+  answer paid for since round 7.
+- **One step's sign is another's signal** (round 15). Giving a hidden voice its clef early
+  told a later step that the first system shows it, and the solo of another song moved an
+  octave. Changes that only tidy the output belong at the very end.
+- **Look at the print, not only at the file** (rounds 14 and 15). The tempo marks were right
+  in the MusicXML and black boxes on the page.
+
+## A checklist, from the lessons
+
+Read at the start of each round; the lessons above say why.
+
+Before choosing what to fix:
+- Is it one song's fault or a kind? Count it over all outputs; a rule that would change
+  anything wrongly is replaced before it is written.
+- Trace it to the step that made it, and score that step: Audiveris, Claude's answer, or ours
+  after it.
+- Is the answer already known (a kept answer, the first page, the other reader)?
+- What else would explain it? Is a check asking for a wrong correction?
+- Say what the sample is (scan, drawn PDF, text PDF, photo, preview) before drawing on it.
+
+Before paying:
+- Everything that can be learned from kept answers and replays comes first.
+- Look at what the request will show, and at what would be lost if it fails.
+- Set beforehand the result that decides, and the one that rejects.
+
+Before committing:
+- Every sample replayed, every change listed and each explained; what was skipped counted.
+- The printed page looked at, beside the original, for each kind of change.
+- A failure in the new step leaves everything else as it was; nothing is dropped in silence.
+
+After a round:
+- Figures added up; what was not checked said; the lesson written here as a rule for next
+  time, not as a story; an unseen page tried.
 
 ## How work is done
 

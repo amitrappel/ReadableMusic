@@ -258,3 +258,20 @@ def test_a_pickup_is_numbered_0():
     full = m21.stream.Score([part(3, 3)])
     full.parts[0].getElementsByClass(m21.stream.Measure).first().insert(0, m21.meter.TimeSignature("3/4"))
     assert not number_pickup(full)
+
+def test_the_staves_have_the_names_claude_read_beside_them():
+    from readablemusic.parts import name_staves
+
+    def part(name):
+        p = m21.stream.Part([m21.stream.Measure([m21.note.Note("C4", quarterLength=4)])])
+        p.partName = name
+        return p
+
+    def names(labels, *before):
+        score = m21.stream.Score([part(n) for n in before])
+        stacked = name_staves(score, labels)
+        return [p.partName for p in score.parts], stacked
+    assert names(("Tenor Lead", "Bari Bass"), "Lend", "Voice") == (["Lead", "Bass"], {"Lead": "Tenor", "Bass": "Bari"})
+    assert names(("S. A.", "T.", "B."), "VJ", "Voice", "Voice") == (["A.", "T.", "B."], {"A.": "S."})
+    assert names(("Mezzo soprano", "T1"), "x", "y") == (["Mezzo soprano", "T1"], {})
+    assert names(("", "Guy"), "x", "y") == (["x", "y"], {}) and names(("Alto",), "x", "y") == (["x", "y"], {})

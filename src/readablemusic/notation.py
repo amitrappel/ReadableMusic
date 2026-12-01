@@ -42,6 +42,7 @@ DYNAMICS = re.compile(r"p{1,4}|f{1,4}|mp|mf|sf|sfz|sfp|fp|fz|rfz")
 REHEARSAL = re.compile(r"[A-Z]\d?")  # a boxed letter; Claude lists chord symbols apart
 SIGNS = {"𝄋": "segno", "𝄌": "coda"}  # which the text font lacks
 BEATS = {"𝅗𝅥": "half", "♩": "quarter", "𝅘𝅥": "quarter", "♪": "eighth", "𝅘𝅥𝅮": "eighth"}  # and these notes
+TEMPO = re.compile(rf"(?:(.*[^\s,(])[\s,]+)?\(?({'|'.join(BEATS)})(\.?) ?= ?((?:ca?\. ?)?\d{{2,3}}(?: ?[-–] ?\d{{2,3}})?)\)?")
 METRONOME = re.compile(rf"(?:(.*[^\s,(])[\s,]+)?\(?({'|'.join(BEATS)})(\.?) ?= ?(\d{{2,3}})\)?")  # "Slowly, ♩ = 100"
 
 
@@ -354,6 +355,37 @@ def direction(text: str, above: bool) -> ET.Element:
     else:
         ET.SubElement(kind, "words").text = text
     return d
+
+
+def metronomes(xml: Path) -> None:
+    """Write as metronome marks the tempos that music21 has no number for, a range or "ca."
+    ("Rubato (♩ = 56-60)"), which are words until here: the text font lacks the note."""
+    text = xml.read_text(encoding="utf-8")
+    start = text.find("<score-partwise")
+    if start < 0 or not any(beat in text for beat in BEATS):
+        return
+    root, changed = ET.fromstring(text[start:]), False
+    for d in root.iter("direction"):
+        kinds = d.findall("direction-type")
+        words = kinds[0].find("words") if len(kinds) == 1 and len(kinds[0]) == 1 else None
+        if words is None or not (m := TEMPO.fullmatch((words.text or "").strip())):
+            continue
+        before, beat, dot, minute = m.groups()
+        kind = kinds[0]
+        kind.remove(words)
+        if before:
+            words.text = before
+            kind.append(words)
+            kind = ET.Element("direction-type")
+            d.insert(list(d).index(kinds[0]) + 1, kind)
+        metronome = ET.SubElement(kind, "metronome")
+        ET.SubElement(metronome, "beat-unit").text = BEATS[beat]
+        if dot:
+            ET.SubElement(metronome, "beat-unit-dot")
+        ET.SubElement(metronome, "per-minute").text = minute
+        changed = True
+    if changed:
+        xml.write_text(text[:start] + ET.tostring(root, encoding="unicode"), encoding="utf-8")
 
 
 def wedge(kind: str) -> ET.Element:

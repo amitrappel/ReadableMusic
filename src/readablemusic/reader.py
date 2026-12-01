@@ -531,6 +531,13 @@ def _slice(events: list[dict], start: Fraction, end: Fraction, divisions: int) -
     return out
 
 
+def _is_number(text: dict) -> bool:
+    """Whether a text is the number of its measure, or of one beside it after a pickup, printed
+    in a box for rehearsal (Imagine): every line has its number anyway. Not "①", a digit too."""
+    words, measure = text["text"].strip(), text["measure"]
+    return all(re.fullmatch(r"[0-9]+", x) for x in (words, measure)) and abs(int(words) - int(measure)) <= 1
+
+
 def _quarters(voice: str, divisions: int) -> Fraction:
     return Fraction(sum(ev["duration"] for ev in parse_voice(voice, divisions)), divisions)
 
@@ -598,6 +605,91 @@ def join_extra(answer: dict, parts: list[ET.Element], numbers: dict[str, int], l
             "endings": [within(within(e, "last", **ending), "first", **{"from": lambda mark, start, end: start})
                         for e in answer["endings"]],
             "repeats": [within(r, "measure", **sign) for r in answer.get("repeats", [])]}, bool(spans)
+
+
+def _lasts(got: dict, k: int, parts: list[ET.Element], divisions: list[list[int]]) -> Fraction | None:
+    """The quarters that every voice of a measure of Claude's lasts; None where they differ."""
+    try:
+        lengths = {_quarters(v, divisions[s["staff"] - 1][k]) for s in got["staves"] if 1 <= s["staff"] <= len(parts)
+                   for v in s["voices"] if v.strip()}
+    except ValueError:
+        return None
+    return lengths.pop() if len(lengths) == 1 else None
+
+
+def broken(parts: list[ET.Element], systems: list[list[int]], answers: list[dict | None]) -> dict[int, Fraction]:
+    """The measures that a system break cuts in two, as hymnals print them (Siyahamba, bar 5):
+    the last of a system and the first of the next, short on every staff, which together last
+    a bar; and the quarters that the first part lasts. The staves shown are the same."""
+    divisions, bars = [running(p, "divisions", 1) for p in parts], [_bars(p) for p in parts]
+    visible, count = [shown(p) for p in parts], len(parts[0].findall("measure"))
+    first_part, out = parts[0].findall("measure"), {}
+    for s, (here, there) in enumerate(zip(systems, systems[1:])):
+        a, b = here[-1], there[0]
+        if not answers[s] or not answers[s + 1] or b != a + 1 or a == 0 or b == count - 1 \
+                or any(v[a] != v[b] for v in visible) or len({bars[p][a] for p in range(len(parts))} | {bars[0][b]}) != 1:
+            continue
+        one, two = (next((m for m in answers[x]["measures"] if m["number"] == first_part[k].get("number")), None)
+                    for x, k in ((s, a), (s + 1, b)))
+        if one and two and (t := _lasts(one, a, parts, divisions)) and (u := _lasts(two, b, parts, divisions)) \
+                and t < bars[0][a] and u < bars[0][a] and t + u == bars[0][a]:
+            out[a] = t
+    return out
+
+
+def mend(parts: list[ET.Element], read: dict, cut: dict[int, Fraction], divisions: list[list[int]]) -> dict[int, Fraction]:
+    """Write the second part of each measure that a system break cuts into the first, where
+    Claude's reading of both is taken; return those, with the quarters the first part lasts."""
+    done = {}
+    for k, t in cut.items():
+        if k not in read or k + 1 not in read:
+            continue
+        (written, voices), (after, more) = read[k], read[k + 1]
+        for s in voices:
+            d = divisions[s - 1][k]
+            n = max(len(voices[s]), len(more[s]))
+            bar = sum(ev["duration"] for ev in more[s][0])
+            pad = [parse_voice(", ".join(spaces(x, d)), d) for x in (int(t * d), bar)]
+            for v in range(n):
+                head = voices[s][v] if v < len(voices[s]) else pad[0]
+                tail = more[s][v] if v < len(more[s]) else pad[1]
+                if v < len(voices[s]):
+                    voices[s][v] = head + tail
+                else:
+                    voices[s].append(head + tail)
+            written[s] = [", ".join(x) for x in zip(written[s], after[s])] if len(written[s]) == len(after[s]) else [""] * n
+        del read[k + 1]
+        done[k] = t
+    return done
+
+
+def drop_second_parts(parts: list[ET.Element], read: dict, moved: dict, mended: dict[int, Fraction]) -> tuple[dict, dict]:
+    """Take out the measures whose notes mend() put into the one before, after split() has
+    numbered the measures anew; read and moved for what is left."""
+    for k in sorted(mended, reverse=True):
+        at = moved[k][0] + moved[k][2] - 1
+        for part in parts:
+            measures = part.findall("measure")
+            first, second = measures[at], measures[at + 1]
+            for barline in first.findall("barline"):
+                if barline.get("location", "right") == "right":
+                    first.remove(barline)
+            for el in second.findall("barline"):
+                if el.get("location", "right") == "right":
+                    first.append(el)
+            if at + 2 < len(measures):  # the break goes after the measure, with what the second part says of the staves
+                third = measures[at + 2]
+                for tag in ("print", "attributes"):
+                    el = second.find(tag)
+                    if el is not None and third.find(tag) is None:
+                        third.insert(0 if tag == "print" or third.find("print") is None else 1, el)
+            part.remove(second)
+            for m in measures[at + 2:]:
+                if m.get("number", "").isdigit():
+                    m.set("number", str(int(m.get("number")) - 1))
+        read = {i - (i > at): v for i, v in read.items()}
+        moved = {i: ((a - (a > at), bar, n) if i != k + 1 else (at, bar, n)) for i, (a, bar, n) in moved.items()}
+    return read, moved
 
 
 def split(parts: list[ET.Element], read: dict, divisions: list[list[int]]) -> tuple[dict, dict]:
@@ -727,13 +819,19 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
             log(f"Measure {first_part[place.measure].get('number')}, staff {place.staff}: {'+'.join(place.theirs)}"
                 f"{' tied over the barline' if place.before else ''}, not {'+'.join(place.ours)}")
         disputes.carry(read, ends)
+    mended = mend(parts, read, broken(parts, systems, answers) if only is None else {}, divisions)
     read, moved = split(parts, read, divisions)
     if (cut := sum(n - 1 for _, _, n in moved.values())):
         log(f"Added {cut} barline(s) that Audiveris missed")
+    if mended:
+        log(f"Joined {len(mended)} measure(s) that a system break cuts in two")
+        read, moved = drop_second_parts(parts, read, moved, mended)
 
     def place(k: int, q: float = math.inf) -> tuple[int, float]:
         """Where a position in measure k of Audiveris's reading is now; by default its last bar."""
         at, bar, bars = moved[k]
+        if k - 1 in mended:
+            return at, (0.0 if q == math.inf else q + float(mended[k - 1]))
         j = (bars - 1 if q == math.inf else min(int(Fraction(q) // bar), bars - 1)) if bars > 1 else 0
         return at + j, (0.0 if q == math.inf else q - float(j * bar))
 
@@ -753,7 +851,8 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
         repeats += [(place(numbers[r["measure"]], r.get("at", 0 if r["starts"] else math.inf))[0], r["starts"])
                     for r in answer.get("repeats", []) if r["measure"] in numbers]
         found += [(s, *place(numbers[t["measure"]], t["quarters"]), t["staff"], t["above"], t["text"].strip())
-                  for t in answer["texts"] if t["measure"] in numbers and 1 <= t["staff"] <= len(parts) and t["text"].strip()]
+                  for t in answer["texts"] if t["measure"] in numbers and 1 <= t["staff"] <= len(parts) and t["text"].strip()
+                  and not _is_number(t)]
     texts: dict[tuple[int, int], list] = {}  # (part, measure) -> (quarters, direction)
 
     def onset(k: int, q: float, staff: int, last: tuple[int, float]) -> tuple[int, float, float]:
@@ -822,7 +921,9 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
                     pass
             # A tie over the barline ends on its pitch, in whichever voice Claude put it.
             held = set().union(*ties_out(parts[precedes.get((p, k), p)].findall("measure")[k - 1]).values()) if k else set()
-            syllables += replace(m, ours, {v: held for v in range(1, len(ours) + 1)}, fifths[p][k], here, open_words[p],
+            # A note that sings a syllable of its own is not tied to the one before (Siyahamba, bar 7: the alto's D).
+            tied_in = {v: set() if voice and voice[0]["lyrics"] else held for v, voice in enumerate(ours, 1)}
+            syllables += replace(m, ours, tied_in, fifths[p][k], here, open_words[p],
                             keep_words=only is not None)
             rewritten.add((p, k))
     for p, part in enumerate(parts):
@@ -898,6 +999,11 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
                 if (wrong := doubts(answer, parts, asked) + key):
                     doubted.append((s, image, written, wrong))
             answers[s] = answer
+        # A measure that a system break cuts in two is short in both systems, and right so.
+        cut = broken(parts, systems, answers) if not printed else {}
+        pieces = {first_part[j].get("number") for k in cut for j in (k, k + 1)}
+        doubted = [(s, image, written, kept) for s, image, written, wrong in doubted
+                   if (kept := [line for line in wrong if not any(re.match(rf"- measure {n}[,:]", line) for n in pieces)])]
         # A second look where Claude's voices do not add up or its key is another, once every system has
         # had its first (Fair Phyllis: the second look at bars 12-14 left none for bar 9 under the cap).
         for s, image, written, wrong in doubted:

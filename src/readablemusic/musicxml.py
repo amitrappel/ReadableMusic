@@ -115,6 +115,32 @@ def onsets(measure: ET.Element) -> list[tuple[int, ET.Element]]:
     return out
 
 
+def begin_parts(text: str) -> str:
+    """Begin a part that the first system does not show with its clef, key and time, which
+    stand where it first appears (Imagine: the solo, whose staff began without a clef). The
+    last step: those before it tell by the missing clef that the first system does not show it
+    (vision.corrections)."""
+    head, root = parse(text)
+    changed, time = False, root.find("part/measure/attributes/time")
+    for part in root.findall("part"):
+        first, *later = part.findall("measure")
+        attributes = first.find("attributes")
+        if attributes is None or attributes.find("clef") is not None:
+            continue
+        found = next((a for m in later for a in m.findall("attributes") if a.find("clef") is not None), None)
+        if found is None:
+            continue
+        for tag in ("key", "clef"):
+            if (el := found.find(tag)) is not None and attributes.find(tag) is None:
+                found.remove(el)
+                attributes.append(el)
+        if attributes.find("time") is None and time is not None:
+            attributes.append(copy.deepcopy(time))
+        attributes[:] = sorted(attributes, key=lambda el: ATTRIBUTE_ORDER.index(el.tag) if el.tag in ATTRIBUTE_ORDER else 0)
+        changed = True
+    return unparse(head, root) if changed else text
+
+
 def inline_offsets(text: str) -> str:
     """Put directions and chord symbols whose offset is longer than Verovio reads, as music21
     writes them where a measure has several voices, before the note they are at (האדון הרופא,

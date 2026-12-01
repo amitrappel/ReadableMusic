@@ -90,6 +90,7 @@ class Reading:
     legibility: str = "clear"  # of the whole page, one of LEGIBILITY
     problems: tuple[str, ...] = ()  # what in the image makes it hard to read
     verses: bool = False  # the words are printed above the systems as lines of verse
+    labels: tuple[str, ...] = ()  # printed beside the first system's staves, top to bottom ("" if none)
 
     def items(self, page: int) -> list[Item]:
         # An editor is no arranger, and what the page says of them is printed as it is.
@@ -144,7 +145,8 @@ def ask(page: Image.Image, omr: Path, log=print) -> Reading | None:
         return Reading([s["clef"] for s in got["staves"]], got["fifths"], got["time"],
                        {kind: got[kind].strip() for kind in CREDIT_KINDS if got[kind].strip()},
                        tuple(" ".join(n.split()) for n in got["notes"] if n.strip()),
-                       got["legibility"], tuple(p.strip() for p in got["problems"] if p.strip()), got["verses"])
+                       got["legibility"], tuple(p.strip() for p in got["problems"] if p.strip()), got["verses"],
+                       tuple(s["label"].strip() for s in got["staves"]))
     except Exception as e:  # the score is complete without this step
         log(f"Could not ask Claude about the first page: {e}")
         return None

@@ -222,6 +222,63 @@ def test_words_within_the_last_note_are_printed_with_it():
     assert [c.tag for c in second] == ["note", "direction", "note"] and second.findtext(".//words") == "D.S."
 
 
+def test_a_measure_cut_in_two_by_a_system_break_is_one(tmp_path, monkeypatch):
+    # Siyahamba, bar 5: half of it ends a system, and half begins the next, without a barline between.
+    from readablemusic import reader
+    from readablemusic.audiveris import write_mxl
+    from readablemusic.musicxml import parse
+
+    whole, half = note("G4", "whole", 96), note("G4", "half", 48)
+    part = fours([whole, half, "|" + half, whole, whole], first=1)
+    part.findall("measure")[2].append(ET.fromstring("<barline location='right'><bar-style>light-light</bar-style></barline>"))
+    mxl = tmp_path / "book.mxl"
+    write_mxl(mxl, "book.xml", "<?xml version='1.0' encoding='UTF-8'?><score-partwise><part-list><score-part id='P1'>"
+              f"<part-name>S</part-name></score-part></part-list>{ET.tostring(part, encoding='unicode')}</score-partwise>")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(reader, "page_systems", lambda omr, verses=False: [(0, 100, (0, 0, 100, 100), 0.0)] * 2)
+    words = [{"measure": "3", "quarters": 1, "staff": 1, "above": True, "text": "rit."}]
+    asked = []
+
+    def ask(client, image, text, log, before=None, wrong=(), prompt=reader.PROMPT):
+        asked.append(bool(before))
+        return {**(answer_of((1, "G4 1"), (2, "A4 4 [a], B4 4~ [b]")) if text.startswith("Measure 1:") else
+                   answer_of((3, "B4 4, C5 4 [c]"), (4, "D5 1"), (5, "E5 1"), texts=words)), "cost": 0.05}
+    monkeypatch.setattr(reader, "ask", ask)
+    logged = []
+    reader.read_again(mxl, tmp_path / "book.omr", lambda: [Image.new("L", (100, 100), 255)], log=lambda m: logged.append(str(m)))
+    assert asked == [False, False]  # neither half is taken for a mistake
+    assert "Joined 1 measure(s) that a system break cuts in two" in logged
+    measures = list(parse(reader.read_mxl(mxl)[1])[1].iter("measure"))
+    assert [(m.get("number"), voices_of(m, 24)["1"]) for m in measures] == [
+        ("1", ["G4 1"]), ("2", ["A4 4", "B4 4~", "B4 4", "C5 4"]), ("3", ["D5 1"]), ("4", ["E5 1"])]
+    two = measures[1]
+    assert two.findtext("barline/bar-style") == "light-light" and measures[2].find("print") is not None
+    assert [c.tag for c in two][:5] == ["note", "note", "note", "direction", "note"]  # "rit." is on the fourth quarter
+    # Not two short measures that are no bar together, nor where one staff is whole.
+    part = fours([whole, half, "|" + whole, whole], first=1)
+    assert reader.broken([part], [[0, 1], [2, 3]], [answer_of((1, "G4 1"), (2, "A4 2")), answer_of((3, "B4 1"), (4, "C5 1"))]) == {}
+
+
+def test_the_number_of_a_measure_in_a_box_is_not_printed_again():
+    # Imagine, bar 5.
+    part = fours([note("G4", "whole", 96)] * 2, first=5)
+    texts = [{"measure": "5", "quarters": 0, "staff": 1, "above": True, "text": t} for t in ("5", "Solo 1", "72", "①")]
+    apply([part], [[0, 1]], [answer_of((5, "G4 1"), texts=texts)], log=lambda m: None)
+    assert [w.text for w in part.iter("words")] == ["Solo 1", "72", "1"]  # the last in a circle, a canon's entry
+
+
+def test_a_note_with_a_syllable_of_its_own_is_not_tied_to_the_one_before():
+    # Siyahamba, bars 6-7: the soprano's G is tied on, and the alto's D sings the next syllable.
+    part = fours([note("G4", "whole", 96)] * 3)
+    answer = {**answer_of((1, "D4+G4 1~ [khos']")), "measures": [
+        {"number": "1", "staves": [{"staff": 1, "voices": ["D4+G4 1~ [khos']"]}]},
+        {"number": "2", "staves": [{"staff": 1, "voices": ["G4 1", "D4 2 [nyen'], E4 2"]}]}]}
+    apply([part], [[0, 1, 2]], [answer], log=lambda m: None)
+    one, two = part.findall("measure")[1:3]
+    assert [(n.findtext("pitch/step"), [t.get("type") for t in n.iter("tie")]) for m in (one, two) for n in m.iter("note")] == [
+        ("D", []), ("G", ["start"]), ("G", ["stop"]), ("D", []), ("E", [])]
+
+
 def test_claude_looks_again_where_it_read_another_key():
     # All My Loving: four sharps, every A of the first two systems read as A sharp.
     def part(*pitches):

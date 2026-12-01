@@ -123,9 +123,19 @@ Where an item names a sample, it was seen there.
   syllables are its guess. Only `reader.py` reads verses, not `fresh.py`.
 - **Lines firmed in enlarged pictures** (round 9) change Siyahamba's input too (118 DPI,
   enlarged 3 times); it was run on 2026-11-29, but not compared with the original since.
-- **Part names on scans read through a draft** (`reader.py`): the first-page check asks
-  Claude for each staff's label but does not use it, so unnamed parts are named from their
-  clef and range.
+- **Part names on scans** are those Claude reads beside the first system (since 2026-12-01);
+  a staff without a label there, such as a solo that enters later, is still named from its
+  clef and range (Imagine: the solo is "Mezzo-soprano").
+- **Pages Audiveris finds no staves on** (Eternal Hope, about 3 pixels between lines; Secure,
+  about 4, whose spacing is misjudged as 8) fail, though Claude might read them whole.
+- **All Star** (6 pixels, 16 colors): all bars, rhythms and nearly all words, but wrong pitches
+  in many bars, not counted.
+- **Ties of some notes of a chord** (Siyahamba, bars 5–6: the tenor's B): the notation ties an
+  event as a whole; only a note with a syllable of its own is known not to be tied.
+- **Where both readings of a place are wrong** Claude says "neither" and has nowhere to write
+  what it sees (All Star, bar 4). Both of these wait for the next change to the requests.
+- **The second look at measures that do not add up** still pads other short measures that may
+  be meant.
 - **Diminuendo under the bass staff** in האדון הרופא, not above it: music21 reads
   Audiveris's `placement="above"` on a wedge as below.
 - **Refusals:** a refused request leaves that step's reading to Audiveris. The API offers

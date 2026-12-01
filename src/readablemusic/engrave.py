@@ -11,6 +11,7 @@ import verovio
 from bidi import get_display
 from reportlab.graphics import renderPDF
 from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 from svglib.fonts import register_font
 from svglib.svglib import svg2rlg
@@ -52,11 +53,13 @@ MARK_COST = 0.03  # of a rehearsal mark or canon entry within a line: as much as
 STAFF_LINE = re.compile(r'<path d="M(\d+) (\d+) L(\d+) \2"')  # horizontal; a measure draws its staff lines first
 
 TEXT_FONT = "DavidLibre"  # has both Latin and Hebrew letters
+TEMPO_FONT = "DavidLibre-Bold"  # Verovio sets tempo marks bold
 FOOT_FONT = "DavidLibre-Regular"
 FOOT_SIZE = 8  # points
 FOOT_LEADING = 10
 FOOT_BASE = 20  # baseline of the lowest line above the page edge
 FOOT_GAP_MM = 4  # between the music and the footnotes
+MAX_MARGIN = 500  # Verovio units; given more, it takes its default of 50 (Imagine's seven lines of footnotes)
 FOOT_MARGIN = MARGIN_MM * POINTS_PER_MM
 
 for _weight, _file in (("normal", "DavidLibre-Regular.ttf"), ("bold", "DavidLibre-Bold.ttf")):
@@ -77,21 +80,28 @@ def _glyphs() -> dict[str, tuple[str, float]]:
 
 
 def _tempo(m: re.Match) -> str:
-    """A tempo mark with its notes drawn as outlines, then its text ("♩ = 100")."""
+    """A tempo mark with its notes drawn as outlines, among its text ("Rubato ♩ = 56-60")."""
     head, x, y, body = m.groups()
-    pieces = CHORD_PIECE.findall(body)
     glyphs = _glyphs()
-    if not pieces or not pieces[0][0] or any(c not in glyphs for c in pieces[0][2] if c.strip()):
+    runs: list[list] = []  # [whether of music, size, text], neighbours of one kind joined
+    for music, size, text in CHORD_PIECE.findall(body):
+        if runs and runs[-1][0] == bool(music):
+            runs[-1][2] += text
+        else:
+            runs.append([bool(music), float(size), text])
+    if not any(music for music, _, _ in runs) or any(c not in glyphs for music, _, text in runs if music for c in text if c.strip()):
         return m.group(0)
-    x, y, size, out = float(x), float(y), float(pieces[0][1]), [head]
-    for c in pieces[0][2]:
-        if c in glyphs:
-            d, advance = glyphs[c]
-            out.append(f'<path transform="translate({x:g},{y:g}) scale({size / 1000:g},{-size / 1000:g})" d="{d}"/>')
-            x += advance * size / 1000
-    rest = [(size, text) for music, size, text in pieces[1:] if not music]
-    if rest:
-        out.append(f'<text x="{x:g}" y="{y:g}" font-size="{rest[0][0]}px">{"".join(t for _, t in rest)}</text>')
+    x, y, out = float(x), float(y), [head]
+    for music, size, text in runs:
+        if not music:
+            out.append(f'<text x="{x:g}" y="{y:g}" font-size="{size:g}px">{text}</text>')
+            x += stringWidth(html.unescape(text), TEMPO_FONT, size)
+            continue
+        for c in text:
+            if c in glyphs:
+                d, advance = glyphs[c]
+                out.append(f'<path transform="translate({x:g},{y:g}) scale({size / 1000:g},{-size / 1000:g})" d="{d}"/>')
+                x += advance * size / 1000
     return "".join(out)
 
 
@@ -160,7 +170,7 @@ def _toolkit(staff_mm: float, bottom_mm: float = MARGIN_BOTTOM_MM, **options) ->
         "pageMarginLeft": _units(MARGIN_MM, staff_mm),
         "pageMarginRight": _units(MARGIN_MM, staff_mm),
         "pageMarginTop": _units(MARGIN_TOP_MM, staff_mm),
-        "pageMarginBottom": _units(bottom_mm, staff_mm),
+        "pageMarginBottom": min(_units(bottom_mm, staff_mm), MAX_MARGIN),
         "breaks": "line",  # the lines of line_breaks; pages fill up
         "minLastJustification": 0,  # the last line as wide as the others
         "header": "encoded",  # the credits only: the Windows build garbles its page-number header

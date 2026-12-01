@@ -16,8 +16,8 @@ from .chords import Chord, add_chords, text_chords
 from .clefs import fix_clefs
 from .engrave import line_breaks
 from .fresh import poor, read_fresh
-from .musicxml import inline_offsets
-from .notation import beam, open_endings
+from .musicxml import begin_parts, inline_offsets
+from .notation import beam, metronomes, open_endings
 from .ocr import read_scan_text, repair_hebrew_credits
 from .pages import (
     blank_outside_music,
@@ -39,7 +39,7 @@ from .pagetext import (
     stacked_names,
     write_page_text,
 )
-from .parts import merge_parts, number_pickup, standardize_names
+from .parts import merge_parts, name_staves, number_pickup, standardize_names
 from .pdf import fix_symbols, fix_text, has_text
 from .progress import Step
 from .reader import SYSTEM_COST, page_systems, read_again
@@ -49,7 +49,9 @@ from .tidy import clean_lyrics, drop_stray_lines, join_words, mark_words, tidy
 from .vision import Reading, ask, correct
 
 MIN_STAFF_SHARE = 0.1  # pages with less staff evidence than this share of the best page may hold no music
-MIN_INTERLINE = 7  # pixels between staff lines in an uploaded image; the scans read well had 8 and more
+# Pixels between staff lines in an uploaded image: what Audiveris needs alone. Claude read two images of 4.4
+# nearly without mistakes (Imagine, Poor Wayfaring Stranger), and one of 6 worse, so with it they do not count.
+MIN_INTERLINE = 7
 KEPT = "first page.json"  # Claude's first-page reading, kept by a run the check stopped for the next
 
 
@@ -135,7 +137,7 @@ def _kept(work: Path, inputs: list[Path]) -> Reading | None:
     path.unlink()
     if data["inputs"] != _uploaded(inputs):
         return None
-    return Reading(**{key: tuple(v) if key in ("notes", "problems") else v for key, v in data["reading"].items()})
+    return Reading(**{key: tuple(v) if key in ("notes", "problems", "labels") else v for key, v in data["reading"].items()})
 
 
 def _problems(reading: Reading | None, why: str) -> list[str]:
@@ -162,7 +164,7 @@ def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False
 
 def _transcribe(inputs: list[Path], out_dir: Path, log, check: bool) -> list[Path]:
     """The steps of docs/design.md, "A conversion, step by step", by their numbers there."""
-    if check and (found := uploaded_interline(inputs)) and found < MIN_INTERLINE:  # 8
+    if check and not claude.available() and (found := uploaded_interline(inputs)) and found < MIN_INTERLINE:  # 8
         raise PoorImage([f"The staff lines are only {found:.0f} pixels apart in the image, too few for the notes."],
                         None)
     book = _load(inputs, out_dir / "work", log)  # 1, and 5 begun
@@ -341,6 +343,8 @@ def _assemble(book: Book, out_dir: Path) -> list[Path]:
             beam(raw, book.rewritten)
             if scanned:  # on a notation program's PDF the words are Audiveris's
                 mark_words(raw, book.rewritten)
+                if reading and not book.too_poor:  # else Claude named the staves of every system
+                    stacked = name_staves(raw, reading.labels)
         # Only the first score is known to start on the first page.
         places = measure_places(raw, book.interline) if n == 0 and book.every_page else []
         # Slurs and hairpins: Claude's on a scan it read whole, Audiveris's on a notation program's PDF.
@@ -359,10 +363,11 @@ def _assemble(book: Book, out_dir: Path) -> list[Path]:
         dest = out_dir / mxl.with_suffix(".musicxml").name
         score.write("musicxml", dest, makeNotation=False)  # Audiveris output is already notated
         open_endings(dest)  # Claude's, or Audiveris's kept by merge_parts
+        metronomes(dest)
         write_page_text(dest, items if n == 0 else [], footnotes)
         if n == 0 and reading and not scanned and (changed := correct(dest, reading)):
             log(f"Read again as Claude saw the first system: {changed}")
-        xml = inline_offsets(dest.read_text(encoding="utf-8"))
+        xml = inline_offsets(begin_parts(dest.read_text(encoding="utf-8")))
         dest.write_text(line_breaks(print_accidentals(xml)), encoding="utf-8")
         log(f"Wrote {dest} ({len(score.parts)} parts)")
         results.append(dest)

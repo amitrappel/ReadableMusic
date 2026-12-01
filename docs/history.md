@@ -1483,7 +1483,48 @@ little of scans. What was wrong, and step 20:
 | title | "Arrangement: Harry Boulton" for "Edited by" | `vision.Reading.items`: an editor's credit is printed as it is |
 | 9, 19 | the natural and flat that remind after another sign | `staves.print_accidentals`: a reminder where a note has the key's alteration again after another in the measure before, for every score (the owner's choice) |
 
-6 unit tests more (183 with round 13's). The replay of the 19 samples added 31 reminders on
-8 songs and hyphens on 16 syllables of 5, each checked against its original (Ave, Fair
+4 unit tests more (183). The replay of the 19 samples added 31 reminders on
+7 songs and hyphens on 16 syllables of 5, each checked against its original (Ave, Fair
 Phyllis, Mamma Mia, האדון הרופא, ניגע אל החלום). A first version of the hyphen rule compared
 pairs of syllables, and would have joined "pigí athanasías" in Agni Parthene.
+
+## Siyahamba, and five pages never seen (round 15, 2026-12-01)
+
+**Siyahamba** (a scan at 118 DPI) compared with the original: every note and word right. Its
+bar 5, cut in two by a system break, came out as two bars half empty, and the alto and tenor
+were tied into bar 6 where only one note of each chord is.
+
+**Five previews from publishers' sites**, 257 to 500 pixels wide, added by the owner; run
+without the check ($1.50):
+
+| Page | Pixels between lines | Audiveris | Result |
+|---|---|---|---|
+| Imagine | 4.4 | 8 of 9 bars, then 9 | all 180 notes right |
+| Poor Wayfaring Stranger | 4.4 | 8 of 9 bars | 4 of 150 notes wrong |
+| All Star | 6 | 6 of 16 bars | all bars, rhythms and nearly all words; wrong pitches in many bars, not counted |
+| Secure | about 4, judged 8 | none: spacing not reliable | failed |
+| Eternal Hope | about 3 | no staves | failed |
+
+Ties of Poor Wayfaring Stranger were not checked. The check would have stopped four of them
+for their pixels, the two best included.
+
+### What was built (step 21)
+
+- `reader.broken`, `mend`, `drop_second_parts`: a bar that a system break cuts in two is not
+  asked about again, and is one bar.
+- `parts.name_staves`: on a scan the staves have the names Claude read beside the first
+  system, two on a staff included (All Star: Tenor, Lead and Baritone, Bass).
+- `musicxml.begin_parts`: a part the first system does not show begins with its clef, key and
+  time.
+- `notation.metronomes`: a tempo with a range or "ca." is a mark, not words with a box for the
+  note; `engrave._tempo` draws words before the note.
+- A boxed number that is the measure's is not printed; a note with a syllable of its own is
+  not tied to the one before; footnotes that need more margin than Verovio allows get what it
+  allows.
+- The check does not count pixels where Claude reads (the owner's choice).
+
+8 unit tests more (191). The replay of the 22 samples with a result changed eleven, each line
+of it one of these. It first showed two faults of the change itself: "①" is a digit to Python
+but not to `int()`, which lost all of אתה הצבת's reading, and a clef given to a hidden voice
+before the first-page check moved Michtav's solo an octave. The tempo marks, right in the
+file, were black boxes in print until looked at.
