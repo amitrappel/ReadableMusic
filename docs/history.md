@@ -1375,3 +1375,31 @@ for its five words; a bass bar is a third low. Only that page was compared.
 Merged into `master` and pushed; Railway switched over about a minute later. A blank page was
 stopped with the new message, and a page of 48 notes engraved for the check came back with
 all of them, no access code given. The `hosting` branch was deleted from GitHub.
+
+## Does Claude need Audiveris? (2026-12-01)
+
+The owner asked whether the work on Audiveris's reading is worth it, as Claude can read the
+notes itself. Measured on האדון הרופא, pages 1-2 (a clean printed scan, three staves, 41
+bars, 799 notes): the same crops and the prompt of `fresh.py` without a draft, system by
+system ($1.13), and each page whole in one request ($0.60); one run of each, at the effort
+the app uses. With the draft the systems had cost $0.95.
+
+| Reading | Notes | Pitches | Rhythms | Ties | Words |
+|---|---|---|---|---|---|
+| Audiveris, after clefs and key | 83.5% | 93.7% | 86.9% | 54.4% | 66.8% |
+| Claude alone, a system at a time | 85.7% | 85.7% | 100% | 83.0% | 98.4% |
+| Claude alone, a page at a time | 91.4% | 92.1% | 99.7% | 83.0% | 96.3% |
+| Claude with Audiveris's draft | 98.4% | 98.4% | 100% | 95.2% | 100% |
+
+A note is right with its pitch, onset and length. The answer key is Claude's reading with the
+draft, corrected by eye against the page, so a mistake not seen counts as right for that
+reading; every difference of the two readings without a draft was looked at, at full zoom
+where both disagreed with the key (bars 14, 21, 39), and the key was right each time.
+Alone, Claude read whole staves a step off (system 1: soprano and tenor F for E flat, bass A
+flat for C). Found everywhere: the systems, staves and measures.
+
+Agreed before the run: 98% and Claude alone would replace the draft on scans; under 96% the
+draft pays. It pays. The answers and the scripts are in `work/experiments` (not in git).
+
+Not measured: another song, another run, higher effort, handwriting (where Audiveris reads
+next to nothing and Claude reads alone already).

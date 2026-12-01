@@ -254,6 +254,13 @@ chosen; the first plan's choices were hypotheses. What was chosen, and what was 
 - **Claude** where Audiveris is weakest (clefs and keys of the first system, credits, the
   notes and words of scans and handwriting), always checked against Audiveris's reading
   and never required.
+- **Both readers, not Claude alone** (measured 2026-12-01 on האדון הרופא, a clean printed
+  scan; see history.md): Claude without Audiveris's draft got 86% of the notes right system
+  by system and 91% page by page, with the draft 98%, Audiveris alone 83%. They are good at
+  different things: Claude's rhythms and words were nearly all right without the draft, its
+  pitches a step off over whole staves; Audiveris measures pitches and misses rhythms, ties
+  and words. So on scans with a key, work on Audiveris's rhythms and words is wasted, and
+  its pitches are worth weighing better against Claude's.
 - **Claude and Audiveris in turn** (round 10, the owner's idea of a ping-pong between them):
   Claude counts what Audiveris should find, and a page Audiveris read short is changed and
   read again. A bounded loop, not open recursion: Audiveris reads the same image the same
@@ -344,6 +351,11 @@ Lessons from the rounds (newest last):
 - **Never drop part of an answer without a word** (tidy-up). A bar was lost because its
   number was not in the draft, and neither the log nor any check said so; only the count of
   the bars (16 for 17) did.
+- **Measure a doubt about the whole approach, with the rule set beforehand** (2026-12-01).
+  Whether Claude needs Audiveris at all had been argued from impressions; $1.73 and a song
+  already read bar by bar settled it, and the limits that decide were written down before
+  the run. Where other readings agree against the answer key, look at the page again: they
+  were wrong all three times, but it was the key that had to be proved.
 - **Add up the figures of a report** (tidy-up). "12 songs whole, 8 to run again" was
   reported for 19 songs, one counted on both sides, until the write-up recounted them from
   the logs.
