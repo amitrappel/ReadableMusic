@@ -134,7 +134,9 @@ harm: the score then stays as Audiveris read it.
   the key signature nor the draft gives it, Claude has misread the key, or Audiveris a new
   one: the system gets a second look too, and Claude's word then stands (`reader.off_key`).
 - A measure that adds up to two bars, with an event at the barline, becomes two (a
-  barline Audiveris missed).
+  barline Audiveris missed). A whole bar that Claude wrote as a measure of its own, with a
+  number the draft lacks, is put after the one before, and so parted again
+  (`reader.join_extra`); one that cannot be is left out, and the log says so.
 - Where Claude's note or chord is a step from Audiveris's on the staff, the reading that
   clashes less with the other voices wins; where they clash as much, a lone note on a
   staff of one voice takes Audiveris's pitch, which measures heads against the lines that

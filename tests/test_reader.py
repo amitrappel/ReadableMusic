@@ -235,6 +235,48 @@ def fours(notes, first=0):
         f"{head if k == 0 else ''}{n.lstrip('|')}</measure>" for k, n in enumerate(notes)) + "</part>")
 
 
+def test_a_measure_claude_writes_beyond_the_drafts_is_kept():
+    # All My Loving, bar 10: Audiveris missed the barline before it, and Claude wrote it as a measure of its own.
+    def run(answer, only=None):
+        part, logged = fours([note("G4", "whole", 96)] * 3, first=7), []
+        _, chords = apply([part], [[0, 1], [2]], [answer, None], log=logged.append, only=only)
+        return part, [(m.get("number"), voices_of(m, 24)["1"]) for m in part.findall("measure")], chords, logged
+    answer = answer_of((7, "A3 1"), (8, "A3 2, B3 2"), (9, "A3 2, C#4 2"),
+                       texts=[{"measure": "9", "quarters": 2, "staff": 1, "above": True, "text": "rit."}])
+    answer["chords"] = [{"measure": m, "quarters": 0, "symbol": s} for m, s in (("8", "E"), ("9", "B7"))]
+    answer["endings"] = [{"number": "1.", "first": "8", "last": "8", "hook": True},
+                         {"number": "2.", "first": "9", "last": "9", "hook": True}]
+    answer["repeats"] = [{"measure": "9", "starts": True}, {"measure": "8", "starts": False}]
+    part, measures, chords, logged = run(answer)
+    assert measures == [("7", ["A3 1"]), ("8", ["A3 2", "B3 2"]), ("9", ["A3 2", "C#4 2"]), ("10", ["G4 1"])]
+    assert "Measure 9 of Claude's, which Audiveris does not have, goes after measure 8" in logged
+    assert "Added 1 barline(s) that Audiveris missed" in logged
+    # The marks of each bar stay with it.
+    _, eight, nine, _ = part.findall("measure")
+    assert chords == [Chord(1, 0.0, "E"), Chord(2, 0.0, "B7")]
+    assert eight.find(".//words") is None and nine.findtext(".//words") == "rit."
+    assert [[e.get("number") for e in m.iter("ending") if e.get("type") == "start"] for m in (eight, nine)] == [["1"], ["2"]]
+    assert [[r.get("direction") for r in m.iter("repeat")] for m in (eight, nine)] == [["backward"], ["forward"]]
+    # Left out, with a word, where it is not a whole bar, where a measure of the draft is not in the
+    # answer, and on a notation program's PDF where the measure before it is not one to change.
+    for answer, only in [(answer_of((7, "A3 1"), (8, "B3 1"), (9, "A3 2")), None), (answer_of((8, "B3 1"), (9, "A3 1")), None),
+                         (answer_of((6, "A3 1"), (7, "A3 1"), (8, "B3 1")), None),
+                         (answer_of((7, "A3 1"), (8, "B3 1"), (9, "A3 1")), {0})]:
+        _, measures, _, logged = run(answer, only)
+        assert len(measures) == 3 and sum("left out: Audiveris has none" in line for line in logged) == 1
+
+
+def test_a_measure_joined_has_as_many_voices_as_either():
+    parts = [fours([note(p, "whole", 96)]) for p in ("G4", "G3")]
+    answer = {**answer_of(), "measures": [
+        {"number": "0", "staves": [{"staff": 1, "voices": ["G4 1"]}, {"staff": 2, "voices": ["G3 1", "E3 1"]}]},
+        {"number": "1", "staves": [{"staff": 1, "voices": ["A4 1", "F4 2, E4 2"]}, {"staff": 2, "voices": ["A3 1"]}]}]}
+    apply(parts, [[0]], [answer], log=lambda m: None)
+    assert [[voices_of(m, 24) for m in part.findall("measure")] for part in parts] == [
+        [{"1": ["G4 1"], "2": ["s 1"]}, {"1": ["A4 1"], "2": ["F4 2", "E4 2"]}],
+        [{"1": ["G3 1"], "2": ["E3 1"]}, {"1": ["A3 1"], "2": ["s 1"]}]]
+
+
 def test_measures_that_do_not_add_up_are_found_in_audiverises_reading():
     # A short first and last measure is a pickup and its rest; a measure short or long on any staff is not.
     top = fours([note("G4", "quarter", 24), note("G4", "whole", 96), note("G4", "half", 48) + note("A4", "quarter", 24),

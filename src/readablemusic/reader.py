@@ -66,6 +66,7 @@ from .notation import (
     replace,
     rescale,
     shared,
+    spaces,
     spelled,
     ties_out,
     voices_of,
@@ -496,6 +497,75 @@ def _slice(events: list[dict], start: Fraction, end: Fraction, divisions: int) -
     return out
 
 
+def _quarters(voice: str, divisions: int) -> Fraction:
+    return Fraction(sum(ev["duration"] for ev in parse_voice(voice, divisions)), divisions)
+
+
+def join_extra(answer: dict, parts: list[ET.Element], numbers: dict[str, int], log=print,
+               only: set[int] | None = None) -> tuple[dict, bool]:
+    """Claude's answer with the measures it wrote beyond the draft's (numbers) put into the
+    measure before, as it is asked to where Audiveris missed a barline, for split to part them
+    (All My Loving, bar 10, was lost), and whether there were any. A measure goes there if it
+    and the one before are whole bars on every staff, and every measure of the draft is in the
+    answer (else Claude may have numbered them another way); if not, it is left out. The marks
+    in the bars joined keep their places: "from", "to" and "at" are quarters in the measure."""
+    divisions, bars = [running(p, "divisions", 1) for p in parts], [_bars(p) for p in parts]
+    missing = numbers.keys() - {got["number"] for got in answer["measures"]}
+
+    def whole(got: dict, k: int) -> dict[int, list[str]] | None:
+        """The voices of each staff, where all are the same number of whole bars of measure k's time."""
+        staves = {s["staff"]: [v for v in s["voices"] if v.strip()] for s in got["staves"]}
+        if sorted(staves) != list(range(1, len(parts) + 1)) or not all(staves.values()):
+            return None
+        try:
+            lengths = {_quarters(v, divisions[s - 1][k]) for s, vs in staves.items() for v in vs}
+        except ValueError:
+            return None
+        bar = bars[0][k]
+        return staves if len(lengths) == 1 and bar and (n := lengths.pop() / bar).denominator == 1 and n >= 1 else None
+
+    measures, spans = [], {}  # number of Claude's -> (the draft's measure it is in, quarters from, to)
+    for got in answer["measures"]:
+        if got["number"] in numbers:
+            measures.append(got)
+            continue
+        k = numbers[measures[-1]["number"]] if measures else None
+        if missing or k is None or (only is not None and k not in only) \
+                or not (before := whole(measures[-1], k)) or not (here := whole(got, k)):
+            log(f"Measure {got['number']} of Claude's left out: Audiveris has none of that number in the system")
+            continue
+        last, bar = measures.pop(), bars[0][k]
+        start, more = (_quarters(voices[1][0], divisions[0][k]) for voices in (before, here))
+
+        def voice(voices: list[str], v: int, quarters: Fraction, s: int) -> str:
+            d = divisions[s - 1][k]
+            return voices[v] if v < len(voices) else ", ".join(spaces(int(bar * d), d) * int(quarters / bar))
+
+        spans.setdefault(last["number"], (last["number"], Fraction(0), start))
+        spans[got["number"]] = (last["number"], start, start + more)
+        measures.append({"number": last["number"], "staves": [
+            {"staff": s, "voices": [f"{voice(before[s], v, start, s)}, {voice(here[s], v, more, s)}"
+                                    for v in range(max(len(before[s]), len(here[s])))]} for s in before]})
+        log(f"Measure {got['number']} of Claude's, which Audiveris does not have, goes after measure {last['number']}")
+
+    def within(mark: dict, key: str, **at) -> dict:
+        if (span := spans.get(mark[key])) is None:
+            return mark
+        base, start, end = span
+        return {**mark, key: base, **{name: float(f(mark, start, end)) for name, f in at.items()}}
+
+    of = {n: bars[0][k] for n, k in numbers.items()}  # quarters in a bar of each measure
+    first = {"quarters": lambda mark, start, end: start + Fraction(mark["quarters"])}
+    ending = {"to": lambda mark, start, end: end - of[spans[mark["last"]][0]]}
+    sign = {"at": lambda mark, start, end: start if mark["starts"] else end - of[spans[mark["measure"]][0]]}
+    return {**answer, "measures": measures,
+            "chords": [within(c, "measure", **first) for c in answer["chords"]],
+            "texts": [within(t, "measure", **first) for t in answer["texts"]],
+            "endings": [within(within(e, "last", **ending), "first", **{"from": lambda mark, start, end: start})
+                        for e in answer["endings"]],
+            "repeats": [within(r, "measure", **sign) for r in answer.get("repeats", [])]}, bool(spans)
+
+
 def split(parts: list[ET.Element], read: dict, divisions: list[list[int]]) -> tuple[dict, dict]:
     """Put back the barlines Audiveris missed (אתה הצבת, bar 21): a measure whose every voice,
     as Claude read it, adds up to two or more measures of the time signature, with an event
@@ -568,6 +638,10 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
     divisions = [running(p, "divisions", 1) for p in parts]
     first_part = parts[0].findall("measure")
     numbered = [{first_part[k].get("number"): k for k in measures} for measures in systems]
+    joined = [join_extra(answer, parts, numbers, log, only) if answer else (None, False)
+              for numbers, answer in zip(numbered, answers)]
+    answers = [answer for answer, _ in joined]
+    apart = {k for numbers, (_, some) in zip(numbered, joined) if some for k in numbers.values()}  # not the draft's bars
     read = {}  # measure -> (Claude's voices as written, parsed) per staff
     for numbers, answer in zip(numbered, answers):
         for got in (answer or {}).get("measures", []):
@@ -603,7 +677,8 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
         read = {k: v for k, v in read.items() if k in only}
     taken, bottoms = 0, [_bottoms(p) for p in parts]
     for k, (staves, voices) in read.items():
-        taken += measured(voices, drafted[k], {s: bottoms[s - 1][k] for s in voices})
+        if k not in apart:
+            taken += measured(voices, drafted[k], {s: bottoms[s - 1][k] for s in voices})
     if taken:
         log(f"Kept {taken} pitch(es) of Audiveris's a step from Claude's")
     read, moved = split(parts, read, divisions)
@@ -625,11 +700,11 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
             continue
         chords += [Chord(*place(numbers[c["measure"]], c["quarters"]), c["symbol"]) for c in answer["chords"]
                    if c["measure"] in numbers]
-        endings += [(", ".join(re.findall(r"\d+", e["number"])), place(numbers[e["first"]], 0)[0],
-                     place(numbers[e["last"]])[0], e["hook"])
+        endings += [(", ".join(re.findall(r"\d+", e["number"])), place(numbers[e["first"]], e.get("from", 0))[0],
+                     place(numbers[e["last"]], e.get("to", math.inf))[0], e["hook"])
                     for e in answer["endings"] if e["first"] in numbers and e["last"] in numbers
                     and re.search(r"\d", e["number"]) and numbers[e["first"]] <= numbers[e["last"]]]
-        repeats += [(place(numbers[r["measure"]], 0 if r["starts"] else math.inf)[0], r["starts"])
+        repeats += [(place(numbers[r["measure"]], r.get("at", 0 if r["starts"] else math.inf))[0], r["starts"])
                     for r in answer.get("repeats", []) if r["measure"] in numbers]
         found += [(s, *place(numbers[t["measure"]], t["quarters"]), t["staff"], t["above"], t["text"].strip())
                   for t in answer["texts"] if t["measure"] in numbers and 1 <= t["staff"] <= len(parts) and t["text"].strip()]

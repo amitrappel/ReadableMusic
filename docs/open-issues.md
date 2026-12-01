@@ -85,15 +85,19 @@ Where an item names a sample, it was seen there.
 
 ## Scans, photos and handwriting (Claude)
 
-- **A measure Claude writes that the draft lacks is lost** (All My Loving, pages 1-2, bar 10,
-  "I'm away"): where Audiveris missed a barline, Claude is asked to write both bars into the
-  draft's measure; here it wrote the second as a measure of its own, with the next number,
-  which `reader.apply` drops without a word. Once in 68 kept answers.
+- **A measure Claude writes that the draft lacks** goes after the measure before it since
+  2026-12-01 (`reader.join_extra`), but is still left out, with a line in the log, where it or
+  the measure before is not whole bars or a measure of the draft is not in the answer. In
+  such a system Audiveris's pitches are no longer weighed against Claude's.
+- **Audiveris's pitches taken across rhythms:** on a staff of one voice `reader.measured`
+  pairs Claude's notes with the draft's by order where there are as many, also where their
+  rhythms differ; it moved two right notes of All My Loving's second tenor (bar 9). In the
+  other songs of pages 1-2 it changed three notes or chords that way, not checked.
 - **A key Claude misjudges** (All My Loving: every A as A♯, in two systems of each run, under
   four sharps) gets a second look since 2026-12-01, which put both right. An accidental
-  given to one note or two does not (bar 8, the bass's A).
-- **All My Loving, pages 1-2**, besides: the second tenor's rhythm in bar 9, and a hyphen
-  after "Close" in bar 1. The first bar of B2, a third low in one run, was right in the next.
+  given to one note or two does not (bar 8, the bass's A; bar 10, the second tenor's).
+- **All My Loving, pages 1-2**, besides: a hyphen after "Close" in bar 1. The first bar of B2,
+  a third low in one run, was right in the next.
 - **Claude reads differently each run.** Thinking, or two readings compared, may steady
   it, at two to three times the cost; higher effort read handwriting worse (round 8).
 - **Handwriting:** on נערה במשקפים, five readings of systems 2 and 3 got 24 to 34 of 40

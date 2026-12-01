@@ -1350,12 +1350,23 @@ for its five words; a bass bar is a third low. Only that page was compared.
 - 4 unit tests more (165). The replay of the 19 samples changed this song only.
 - All My Loving run again ($0.68) and both pages compared with the original: Claude made the
   mistake in systems 4 and 5 this time, both were caught and put right, and the two sharps
-  left there are printed; the tempo mark is there. But bar 10 is lost: Claude wrote it as a
+  left there are printed; the tempo mark is there. But bar 10 was lost: Claude wrote it as a
   measure the draft does not have. The run before is in `work/samples-before-step-15`.
+
+### A bar lost without a word (2026-12-01)
+
+- Audiveris had missed a barline on All My Loving's page 2. Claude is asked to write both
+  bars into the draft's measure, and the run before had done so; this time it wrote the
+  second as measure 9, which the system's draft lacks, and `apply` passed over it in
+  silence. Once in 68 kept answers. `reader.join_extra` puts such a measure where it was
+  asked for, with its words, chords, endings and repeat signs, and `split` parts it again.
+- 2 unit tests more (167). The replay of the 19 samples, from the kept answers, changed this
+  song only: 17 bars, numbered as the original's boxes number them. The second tenor's bar 9
+  came out right with it: Audiveris's pitches, weighed against Claude's by order across
+  another rhythm, had moved two notes.
 
 ### Still open
 
-- Bar 10 of All My Loving, and the other mistakes seen in these runs, are in
-  [open-issues.md](open-issues.md).
+- The mistakes seen in these runs are in [open-issues.md](open-issues.md).
 - The message for pages without staff lines has not been seen on the site, nor redirected
   output tried in PowerShell.
