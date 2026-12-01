@@ -12,6 +12,7 @@ from readablemusic.pages import (
     blank_outside_music,
     firm_lines,
     page_count,
+    staff_evidence,
 )
 
 
@@ -20,6 +21,11 @@ def test_huge_declared_page_is_rendered_within_the_pixel_limit():
     page = pdf.new_page(14400, 14400)  # the largest page PDF allows, 200 inches square
     image = _render(page, 800)
     assert image.width * image.height <= MAX_RENDER_PIXELS * 1.01
+
+
+def test_a_page_of_one_gray_level_has_no_staves():
+    for level in (0, 200, 255):
+        assert staff_evidence(Image.new("L", (300, 400), level)) == (None, 0)
 
 
 def test_small_page_keeps_the_requested_dpi():

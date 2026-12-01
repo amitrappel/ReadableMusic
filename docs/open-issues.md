@@ -103,11 +103,6 @@ Where an item names a sample, it was seen there.
 
 ## The server and the command line
 
-- **A blank page** fails with the generic "Recognition failed": `pages._otsu` raises
-  "All-NaN slice" on an image with a single gray level. Real scans do not hit this.
-- **Hebrew credits on Windows:** `uv run readablemusic` crashes after recognition when its
-  output is redirected, printing the credits in the console's cp1252; nothing is written.
-  Set `PYTHONUTF8=1` until fixed.
 - **Memory:** the second reading loads the pages again for its crops, which with a key
   briefly doubles the pages held on the server; memory on Railway has not been checked
   against the sizing table.

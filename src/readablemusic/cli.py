@@ -17,6 +17,8 @@ def main() -> None:
                         help="stop before Claude reads pages that look too poor, as the web app does")
     args = parser.parse_args()
 
+    for stream in (sys.stdout, sys.stderr):  # redirected on Windows, they are cp1252, which lacks Hebrew
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     start = time.monotonic()
     try:
         results = transcribe(args.inputs, args.out, check=args.check)

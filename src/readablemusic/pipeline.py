@@ -177,14 +177,17 @@ def _transcribe(inputs: list[Path], out_dir: Path, log, check: bool) -> list[Pat
 
 def _load(inputs: list[Path], work: Path, log) -> Book:
     """Load the pages, and start Claude counting their systems, staves and measures, which
-    it does while Audiveris reads them."""
+    it does while Audiveris reads them. Pages without any staff lines stop here, before
+    anything is paid for."""
     pages = load_pages(inputs)
     log(f"{len(pages)} page(s) loaded, first page {pages[0].width}x{pages[0].height}")
-    counting = start(pages)
-    work.mkdir(parents=True, exist_ok=True)
     support = [staff_evidence(page)[1] for page in pages]
     # All pages share one scale (see pages.py), so the best page's interline holds for all.
     interline = staff_evidence(pages[support.index(max(support))])[0]
+    if interline is None:
+        raise RuntimeError("No staff lines were found on the pages.")  # the web app shows it as it is
+    counting = start(pages)
+    work.mkdir(parents=True, exist_ok=True)
     return Book(inputs, work, log, pages, pages[0], support, interline, list(range(len(pages))), counting)
 
 

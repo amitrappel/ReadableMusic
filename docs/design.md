@@ -37,7 +37,8 @@ Decisions by the project owner:
    24 pixels between staff lines, the spacing Audiveris reads best (20 to 30). Images are
    turned upright by their EXIF tag and scaled to the same spacing, one scale for all pages,
    taken from the page with the most staff evidence. Pages stay under Audiveris's
-   20-megapixel limit. A picture enlarged twice or more (a screenshot pasted into a
+   20-megapixel limit. Pages without any staff lines stop here, with a message that says
+   so. A picture enlarged twice or more (a screenshot pasted into a
    document, a scan at about 100 DPI) has its thin lines firmed (`firm_lines`): a line that
    fell between two rows of pixels comes out pale and twice as thick, and Audiveris drops a
    staff with such a line. Each short run of ink across a line (staff lines, ledger lines and

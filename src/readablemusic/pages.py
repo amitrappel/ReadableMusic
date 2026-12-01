@@ -230,6 +230,8 @@ def _dark(img: Image.Image) -> np.ndarray:
 
 def _otsu(a: np.ndarray) -> int:
     hist = np.bincount(a.ravel(), minlength=256).astype(np.float64)
+    if np.count_nonzero(hist) < 2:
+        return -1  # a blank page: no level is dark
     total = hist.sum()
     cum = np.cumsum(hist)
     cum_mean = np.cumsum(hist * np.arange(256))

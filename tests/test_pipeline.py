@@ -3,7 +3,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from readablemusic import claude, pipeline
-from readablemusic.audiveris import write_mxl
+from readablemusic.audiveris import AudiverisError, write_mxl
 from readablemusic.pipeline import PoorImage, _keep, _kept, _problems, transcribe
 from readablemusic.vision import Reading
 
@@ -32,6 +32,43 @@ def test_an_image_with_too_few_pixels_is_stopped_before_audiveris(tmp_path, monk
     with pytest.raises(PoorImage, match="5 pixels apart") as stop:
         transcribe([tmp_path / "small.png"], tmp_path, check=True)
     assert stop.value.cost is None
+
+
+def test_pages_without_staff_lines_are_stopped_before_anything_is_paid_for(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "start", lambda pages: pytest.fail("Claude counted"))
+    monkeypatch.setattr(pipeline.audiveris, "transcribe", lambda *a: pytest.fail("Audiveris ran"))
+    Image.new("L", (400, 600), 255).save(tmp_path / "blank.png")
+    with pytest.raises(RuntimeError, match="^No staff lines were found on the pages.$"):
+        transcribe([tmp_path / "blank.png"], tmp_path / "out", log=lambda m: None, check=True)
+
+
+@pytest.mark.parametrize("names", [["page", "blank"], ["blank", "page"]])
+def test_a_blank_page_is_left_out_where_audiveris_fails_on_it(tmp_path, monkeypatch, names):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    staves(tmp_path / "page.png", 24)
+    Image.new("L", (960, 1440), 255).save(tmp_path / "blank.png")
+    read, asked, sheets = [], [], []
+
+    def fails_on_a_blank_page(image, out_dir):
+        with Image.open(image) as book:
+            read.append(book.n_frames)
+        if read[-1] == 2:
+            raise AudiverisError("no staves")
+        return audiveris(image, out_dir)
+
+    def read_again(mxl, omr, load_sheets, log, **kwargs):
+        sheets.extend(load_sheets())
+        return set(), []
+
+    monkeypatch.setattr(pipeline.audiveris, "transcribe", fails_on_a_blank_page)
+    monkeypatch.setattr(pipeline, "read_scan_text", lambda pages, bands: [])
+    monkeypatch.setattr(pipeline, "ask", lambda page, omr, log: asked.append(page))
+    monkeypatch.setattr(pipeline, "read_again", read_again)
+    assert transcribe([tmp_path / f"{name}.png" for name in names], tmp_path / "out", log=lambda m: None)
+    assert read == [2, 1]
+    # Claude reads the sheet of music only, and its first page only where that is the sheet.
+    assert [sheet.getextrema() for sheet in sheets] == [(0, 255)]
+    assert len(asked) == (names[0] == "page")
 
 
 def test_audiveris_reading_is_kept_as_it_was_before_claude_changes_it(tmp_path, monkeypatch):
