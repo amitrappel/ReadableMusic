@@ -1523,7 +1523,7 @@ for their pixels, the two best included.
   allows.
 - The check does not count pixels where Claude reads (the owner's choice).
 
-8 unit tests more (191). The replay of the 22 samples with a result changed eleven, each line
+8 unit tests more (191). The replay of the 22 samples with a result changed ten, each line
 of it one of these. It first showed two faults of the change itself: "①" is a digit to Python
 but not to `int()`, which lost all of אתה הצבת's reading, and a clef given to a hidden voice
 before the first-page check moved Michtav's solo an octave. The tempo marks, right in the
