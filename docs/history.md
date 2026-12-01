@@ -1326,8 +1326,22 @@ The replay does not run the stop before paying more, nor Audiveris's second atte
 the pages that hold no staves. Each got a unit test, which the code before and after the
 split of the pipeline passes.
 
+### The eight songs again (2026-12-01, 22 minutes, $3.33)
+
+Run with the code as it now is, after the credit was topped up: all eight came out whole, no
+request failed, and the replay gives again the MusicXML of all 19 samples. The fixes met
+real songs: All My Loving's two bars were written as rests and then read by Claude (4 parts,
+17 bars, as counted), Michtav le-achi and נועדת לי had a system read again, and all ten
+systems of האדון הרופא are Claude's. The outputs of the first run are in
+`work/samples-incomplete-2026-11-29`.
+
+Looked at beside the original, page 1 of All My Loving showed what no check had: Claude took
+the key of two systems for five sharps and wrote every A as A♯; the tempo mark is dropped
+for its five words; a bass bar is a third low. Only that page was compared.
+
 ### Still open
 
-- The seven songs above are to be run again (about $3), once there is credit.
+- The three mistakes of All My Loving, and the others seen in this run, are in
+  [open-issues.md](open-issues.md).
 - The message for pages without staff lines has not been seen on the site, nor redirected
   output tried in PowerShell.

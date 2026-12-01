@@ -5,16 +5,13 @@ What is known to be wrong or missing, gathered from every round's "Still open" l
 (2026-11-29), with what the tidy-up after it left open (2026-12-01).
 Where an item names a sample, it was seen there.
 
-## The run of pages 1-2 (2026-11-29)
-
-Not whole, for lack of credit, the network or bugs since fixed, and to be run again (about
-$3): All My Loving, Irish Blessing, Michtav le-achi, האדון הרופא, נועדת לי, ניגע אל החלום
-and נערה במשקפים. Lida Rose lacks only Claude's count (about 5 cents). To run one again,
-delete its PDF in `work/samples/<input>/`, if it has one, then
-`uv run --env-file .env python -X utf8 eval/samples.py --inputs samples/pages-1-2 <name>`.
-
 ## Recognition (Audiveris)
 
+- **Claude counts a staff too many** in systems of nine (Michtav le-achi page 2, נועדת לי
+  page 1: 10), and a bar too few on האדון הרופא page 2 (system 3 has 4). There Audiveris
+  was right, but for a staff it missed in one system of Michtav's. It costs a second reading, a minute a page, which
+  is kept only where it agrees better; Michtav's second reading fails in Audiveris
+  (`purgeVoices`, a null measure), and the first is kept.
 - **Barlines missed** shift every later measure. Where Claude reads the system, a measure
   that adds up to two bars is split again (on a notation program's PDF since round 11, as
   far as the cap allows); without Claude nothing mends it (BWV 10.7 degraded scan: 21
@@ -43,6 +40,10 @@ delete its PDF in `work/samples/<input>/`, if it has one, then
 
 ## A notation program's PDF
 
+- **A Hebrew credit repaired by OCR can come out garbled**: the arranger of ניגע אל החלום,
+  pages 1-2, is "שר צבי :" for "צבי שרף", which page 1 alone and the whole song give right
+  (the pages are rendered a little smaller). Claude's reading of the first page has the
+  credits, but on these PDFs they are not used.
 - **Measures Audiveris left out of a part** are written as rests (since 2026-11-29). A whole
   rest adds up, so on these PDFs Claude does not read such a measure again for its own sake
   and it stays empty; on scans Claude reads every system. The log names the measures.
@@ -84,6 +85,14 @@ delete its PDF in `work/samples/<input>/`, if it has one, then
 
 ## Scans, photos and handwriting (Claude)
 
+- **A key Claude misjudges** (All My Loving, pages 1-2, systems 1 and 2): every A came back
+  as A♯, 23 of them, under a key of four sharps that Audiveris, its draft and Claude's own
+  first-page reading agree on. The request does not say the key, and Claude is asked for
+  sounding pitches. Nowhere else in the 47 readings from a draft of that set.
+- **A direction of more than four words is dropped**, also where Claude read it
+  ("Fast four, ♩ = 180", All My Loving): `tidy.py` takes it for a title that slipped in.
+- **All My Loving, the first bar of B2** is A–A–G♯ and came out F♯–F♯–G♯, with the second
+  "doo" a note early.
 - **Claude reads differently each run.** Thinking, or two readings compared, may steady
   it, at two to three times the cost; higher effort read handwriting worse (round 8).
 - **Handwriting:** on נערה במשקפים, five readings of systems 2 and 3 got 24 to 34 of 40

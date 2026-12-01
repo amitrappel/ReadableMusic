@@ -329,6 +329,12 @@ Lessons from the rounds (newest last):
 - **Before moving code the replay does not run, write its test, and run it on the old code
   too** (tidy-up). Splitting the pipeline moved the stop for poor images and Audiveris's
   second attempt, which no replay reaches. The second was noticed only after the split.
+- **A run that ends well is not a right score: look at a page** (tidy-up). Eight songs ran
+  without an error and replayed the same, bar counts right, and the first page opened
+  beside its original had 23 wrong A♯s. A kept answer replays its mistakes faithfully.
+- **Compare Claude's answer with what is already agreed** (tidy-up). The key was settled
+  three times over, and nothing held the answer's accidentals against it. A short script
+  over the kept answers of all songs showed in seconds that it happened in this song only.
 - **Add up the figures of a report** (tidy-up). "12 songs whole, 8 to run again" was
   reported for 19 songs, one counted on both sides, until the write-up recounted them from
   the logs.
