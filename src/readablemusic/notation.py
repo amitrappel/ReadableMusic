@@ -42,7 +42,7 @@ DYNAMICS = re.compile(r"p{1,4}|f{1,4}|mp|mf|sf|sfz|sfp|fp|fz|rfz")
 REHEARSAL = re.compile(r"[A-Z]\d?")  # a boxed letter; Claude lists chord symbols apart
 SIGNS = {"𝄋": "segno", "𝄌": "coda"}  # which the text font lacks
 BEATS = {"𝅗𝅥": "half", "♩": "quarter", "𝅘𝅥": "quarter", "♪": "eighth", "𝅘𝅥𝅮": "eighth"}  # and these notes
-METRONOME = re.compile(rf"({'|'.join(BEATS)})(\.?) ?= ?(\d{{2,3}})")  # "♩ = 100"
+METRONOME = re.compile(rf"(?:(.*[^\s,(])[\s,]+)?\(?({'|'.join(BEATS)})(\.?) ?= ?(\d{{2,3}})\)?")  # "Slowly, ♩ = 100"
 
 
 # Audiveris's reading as text
@@ -298,7 +298,8 @@ def direction(text: str, above: bool) -> ET.Element:
     """A direction printing text, as dynamics where it is one ('mf'); a circled number ('①',
     which the text font lacks) as the number in a circle, a letter as a rehearsal mark in a
     box ('A', which tidy.py would drop as a chord), a segno or coda sign as itself, and a
-    metronome mark ('♩ = 100', whose note the text font lacks too) as one."""
+    metronome mark ('♩ = 100', whose note the text font lacks too) as one, after the words
+    before it ('Fast four, ♩ = 180')."""
     d = ET.Element("direction", placement="above" if above else "below")
     kind = ET.SubElement(d, "direction-type")
     if DYNAMICS.fullmatch(text):
@@ -310,11 +311,15 @@ def direction(text: str, above: bool) -> ET.Element:
     elif text in SIGNS:
         ET.SubElement(kind, SIGNS[text])
     elif m := METRONOME.fullmatch(text):
+        words, beat, dot, minute = m.groups()
+        if words:
+            ET.SubElement(kind, "words").text = words
+            kind = ET.SubElement(d, "direction-type")
         metronome = ET.SubElement(kind, "metronome")
-        ET.SubElement(metronome, "beat-unit").text = BEATS[m.group(1)]
-        if m.group(2):
+        ET.SubElement(metronome, "beat-unit").text = BEATS[beat]
+        if dot:
             ET.SubElement(metronome, "beat-unit-dot")
-        ET.SubElement(metronome, "per-minute").text = m.group(3)
+        ET.SubElement(metronome, "per-minute").text = minute
     else:
         ET.SubElement(kind, "words").text = text
     return d

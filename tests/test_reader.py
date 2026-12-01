@@ -7,7 +7,7 @@ from test_notation import note
 
 from readablemusic.chords import Chord, add_chords, chord_symbol
 from readablemusic.notation import parse_event, parse_voice, shared, voices_of
-from readablemusic.reader import apply, doubts, keep_syllables, level, measured, octaves, unsure
+from readablemusic.reader import apply, doubts, keep_syllables, level, measured, octaves, off_key, unsure
 
 
 def test_a_lone_note_on_a_staff_of_two_parts_is_sung_by_both():
@@ -145,6 +145,26 @@ def test_claude_looks_again_at_measures_that_do_not_add_up():
         "- measure 2, staff 1, voice 1: its notes add up to 4 eighths, but a measure of 3/8 has 3",
         "- measure 4, staff 1, voice 1: its notes add up to 4 eighths, but a measure of 3/8 has 3"]
     assert doubts(answer_of((2, "Eb5 4 x")), [part], {"2": 1})[0].startswith("- measure 2, staff 1, voice 1: not an event")
+
+
+def test_claude_looks_again_where_it_read_another_key():
+    # All My Loving: four sharps, every A of the first two systems read as A sharp.
+    def part(*pitches):
+        return ET.fromstring("<part id='P1'><measure number='1'><attributes><divisions>24</divisions><key><fifths>4</fifths>"
+                             f"</key></attributes>{''.join(note(p, 'quarter', 24) for p in pitches)}</measure></part>")
+    draft, numbers = part("A3", "G#3", "A3", "A3"), {"1": 0}
+    (line,) = off_key(answer_of((1, "A#3 4, G#3 4, A#3 4, A#3 4")), [draft], numbers)
+    assert line.startswith("- all measures, the accidentals: 3 of 3 notes on A are written A#, but the key signature "
+                           "was read as 4 sharps, with A natural, and the draft has no accidental on them.")
+    # A key read short: under four sharps, D is sharp.
+    (line,) = off_key(answer_of((1, "D4 4, D4 4, D4 4, E4 4")), [part("D#4", "D#4", "D#4", "E4")], numbers)
+    assert "3 of 3 notes on D are written D natural" in line and "with D#," in line
+    # Not where the draft has the accidental too, where few notes tell, or where some are as the key has them.
+    assert off_key(answer_of((1, "A#3 4, A#3 4, A#3 4, A#3 4")), [part("A#3", "A#3", "A3", "A#3")], numbers) == []
+    assert off_key(answer_of((1, "A#3 4, G#3 4, A#3 4, B3 4")), [part("A3", "G#3", "A3", "B3")], numbers) == []
+    assert off_key(answer_of((1, "A#3 4, A3 4, A#3 4, A#3 4")), [part("A3", "A3", "A3", "A3")], numbers) == []
+    # Nor without a draft, as where Claude reads the systems itself.
+    assert off_key(answer_of((1, "A#3 4, A#3 4, A#3 4, A#3 4")), [part()], numbers) == []
 
 
 def test_a_system_is_turned_level():
@@ -294,6 +314,37 @@ def test_on_a_notation_pdf_claude_reads_the_worst_systems_first_up_to_the_cap(tm
     asked, logged, rewritten, measures = run(0.05, answer_of((3, "C5 2"), (4, "D5 1"), (5, "E5 1")))
     assert asked == ["Measure 3", "Measure 2", "Measure 3 again"]
     assert measures == [["G4 1"], ["D5 1"], ["C5 1"], ["D5 1"], ["G4 1"]]
+
+
+def test_the_second_look_is_at_the_key_too(tmp_path, monkeypatch):
+    from readablemusic import reader
+    from readablemusic.audiveris import write_mxl
+
+    part = fours(["|" + note("A4", "quarter", 24) * 4], first=1)
+    mxl = tmp_path / "book.mxl"
+    write_mxl(mxl, "book.xml", "<?xml version='1.0' encoding='UTF-8'?><score-partwise><part-list><score-part id='P1'>"
+              f"<part-name>S</part-name></score-part></part-list>{ET.tostring(part, encoding='unicode')}</score-partwise>")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(reader, "page_systems", lambda omr, verses=False: [(0, 100, (0, 0, 100, 100), 0.0)])
+
+    def run(second):
+        looks, logged = [], []
+
+        def ask(client, image, text, log, before=None, wrong=(), prompt=reader.PROMPT):
+            looks.append(list(wrong))
+            return {**answer_of((1, second if before else "A#4 4, A#4 4, A#4 4, A#4 4")), "cost": 0.05}
+        monkeypatch.setattr(reader, "ask", ask)
+        reader.read_again(mxl, tmp_path / "book.omr", lambda: [Image.new("L", (100, 100), 255)],
+                          log=lambda m: logged.append(str(m)))
+        return looks, [line for line in logged if line.startswith("System 1:")]
+
+    looks, logged = run("A#4 4, A#4 4, A#4 4, A#4 4")  # Claude may be right, and is then not overruled
+    assert len(looks) == 2 and "written A#" in looks[1][0]
+    assert logged == ["System 1: Claude's accidentals do not fit the key signature",
+                      "System 1: Claude keeps accidentals that do not fit the key signature"]
+    write_mxl(mxl, "book.xml", "<?xml version='1.0' encoding='UTF-8'?><score-partwise><part-list><score-part id='P1'>"
+              f"<part-name>S</part-name></score-part></part-list>{ET.tostring(part, encoding='unicode')}</score-partwise>")
+    assert run("A4 4, A4 4, A4 4, A4 4")[1] == ["System 1: Claude's accidentals do not fit the key signature"]
 
 
 def test_a_request_that_fails_loses_its_own_system_only(tmp_path, monkeypatch):

@@ -44,7 +44,7 @@ from .progress import Step
 from .reader import SYSTEM_COST, page_systems, read_again
 from .staves import print_accidentals
 from .structure import settle, start
-from .tidy import clean_lyrics, drop_stray_lines, tidy
+from .tidy import clean_lyrics, drop_stray_lines, mark_words, tidy
 from .vision import Reading, ask, correct
 
 MIN_STAFF_SHARE = 0.1  # pages with less staff evidence than this share of the best page may hold no music
@@ -338,6 +338,8 @@ def _assemble(book: Book, out_dir: Path) -> list[Path]:
         raw = m21.converter.parse(mxl)
         if n == 0:
             beam(raw, book.rewritten)
+            if scanned:  # on a notation program's PDF the words are Audiveris's
+                mark_words(raw, book.rewritten)
         # Only the first score is known to start on the first page.
         places = measure_places(raw, book.interline) if n == 0 and book.every_page else []
         # Slurs and hairpins: Claude's on a scan it read whole, Audiveris's on a notation program's PDF.

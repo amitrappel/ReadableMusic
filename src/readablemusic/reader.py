@@ -33,6 +33,7 @@ import json
 import math
 import re
 import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable
@@ -45,6 +46,7 @@ from .chords import Chord
 from .musicxml import (
     SEMITONES,
     bottom_line,
+    key_alters,
     one_staff_parts,
     onsets,
     parse,
@@ -53,6 +55,7 @@ from .musicxml import (
     unparse,
 )
 from .notation import (
+    SIGN,
     add_endings,
     add_repeats,
     close_ties,
@@ -76,6 +79,7 @@ MAX_ZOOM = 2.0  # a small system is enlarged at most this much
 MIN_TURN = 0.05  # degrees of slope below which a system is not turned level
 ABOVE, BELOW, LEFT, RIGHT = 7, 6, 4, 2  # interlines of page kept around a system's staves
 UNDER_PREVIOUS = 4  # interlines below the system above, past its stems, from which verses above a system start
+KEY_NOTES, KEY_SHARE = 3, 0.8  # notes of a letter in a system, and the share of them, that tell a key misread
 DUET_CHORDS = 0.3  # share of a staff's notes on one stem in chords from which two parts share it
 UNITS = {1: "wholes", 2: "halves", 4: "quarters", 8: "eighths", 16: "sixteenths", 32: "32nds"}
 
@@ -375,6 +379,44 @@ def doubts(answer: dict, parts: list[ET.Element], numbers: dict[str, int]) -> li
                 name = UNITS.get(int(kind) if kind and kind.isdigit() else 4, "quarters")
                 out.append(f"- {where}: its notes add up to {total / unit} {name}, but a measure of "
                            f"{beats}/{kind} has {bar / unit}")
+    return out
+
+
+def off_key(answer: dict, parts: list[ET.Element], numbers: dict[str, int]) -> list[str]:
+    """What to have Claude look at again where it seems to have misread the key signature: a
+    letter it gives, nearly all over the system, an accidental that the key lacks and that
+    the draft has nowhere (All My Loving: every A sharp, under four sharps). It may be right,
+    where Audiveris missed a new key, so it looks again and is not overruled."""
+    divisions, fifths = [running(p, "divisions", 1) for p in parts], [running(p, "key/fifths", 0) for p in parts]
+    ours, drafted = defaultdict(Counter), defaultdict(Counter)  # letter -> (its alteration, the key's, fifths) -> notes
+    for got in answer.get("measures", []):
+        if (k := numbers.get(got["number"])) is None:
+            continue
+        for staff in got["staves"]:
+            if not 1 <= (s := staff["staff"]) <= len(parts):
+                continue
+            key = key_alters(fifths[s - 1][k])
+            for pitch in parts[s - 1].findall("measure")[k].iter("pitch"):
+                step = pitch.findtext("step", "")
+                drafted[step][int(pitch.findtext("alter") or 0) == key.get(step, 0)] += 1
+            for text in staff["voices"]:
+                try:
+                    events = parse_voice(text, divisions[s - 1][k])
+                except ValueError:
+                    continue
+                for step, alter, _ in (spelled(p) for ev in events for p in ev["pitches"]):
+                    ours[step][alter, key.get(step, 0), fifths[s - 1][k]] += 1
+    out = []
+    for step, notes in ours.items():
+        ((alter, due, sharps), n), total, draft_ = notes.most_common(1)[0], notes.total(), drafted[step]
+        if alter != due and total >= KEY_NOTES and n >= KEY_SHARE * total \
+                and draft_.total() >= KEY_NOTES and draft_[True] >= KEY_SHARE * draft_.total():
+            key = f"{abs(sharps)} {'sharp' if sharps > 0 else 'flat'}{'s' if abs(sharps) > 1 else ''}" if sharps else "no sharps or flats"
+            out.append(f"- all measures, the accidentals: {n} of {total} notes on {step} are written "
+                       f"{step}{SIGN[alter] or ' natural'}, but the key signature was read as {key}, with "
+                       f"{step}{SIGN[due] or ' natural'}, and the draft has no accidental on them. Count the signs of "
+                       f"the key signature at the start of each staff again; where it has {key}, write "
+                       f"{step}{SIGN[due]}, unless an accidental is printed before the note or earlier in its measure")
     return out
 
 
@@ -718,21 +760,25 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
             answer = ask(client, image, written, log, prompt=prompt)
             if answer:
                 spent, guess = spent + answer["cost"], max(guess, answer["cost"])
-                if (wrong := doubts(answer, parts, asked)):
+                if (key := off_key(answer, parts, asked)):
+                    log(f"System {s + 1}: Claude's accidentals do not fit the key signature")
+                if (wrong := doubts(answer, parts, asked) + key):
                     doubted.append((s, image, written, wrong))
             answers[s] = answer
-        # A second look where Claude's voices do not add up, once every system has had its first
-        # (Fair Phyllis: the second look at bars 12-14 left none for bar 9 under the cap).
+        # A second look where Claude's voices do not add up or its key is another, once every system has
+        # had its first (Fair Phyllis: the second look at bars 12-14 left none for bar 9 under the cap).
         for s, image, written, wrong in doubted:
             if not affordable():
                 break
             log(Step(f"Claude is checking system {s + 1} again", "Some of its measures do not add up to the time "
-                     "signature, so Claude reads it once more."))
+                     "signature, or its accidentals do not fit the key, so Claude reads it once more."))
             second = ask(client, image, written, log, answers[s], wrong, VERSE_PROMPT if verses else PROMPT)
             again += 1
             if second:
                 spent += second["cost"]
                 answers[s] = {**second, "cost": answers[s]["cost"] + second["cost"]}
+                if off_key(second, parts, {n: m for n, m in numbers[s].items() if m in doubtful}):
+                    log(f"System {s + 1}: Claude keeps accidentals that do not fit the key signature")
         log(f"Claude read {len(order) - len(left)} system(s) again, {again} of them twice (${spent:.2f})")
         if left:
             log(f"Left as Audiveris read them, at the cap of ${CAP:.2f} a song: measure(s) "

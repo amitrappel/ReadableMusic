@@ -85,14 +85,15 @@ Where an item names a sample, it was seen there.
 
 ## Scans, photos and handwriting (Claude)
 
-- **A key Claude misjudges** (All My Loving, pages 1-2, systems 1 and 2): every A came back
-  as A♯, 23 of them, under a key of four sharps that Audiveris, its draft and Claude's own
-  first-page reading agree on. The request does not say the key, and Claude is asked for
-  sounding pitches. Nowhere else in the 47 readings from a draft of that set.
-- **A direction of more than four words is dropped**, also where Claude read it
-  ("Fast four, ♩ = 180", All My Loving): `tidy.py` takes it for a title that slipped in.
-- **All My Loving, the first bar of B2** is A–A–G♯ and came out F♯–F♯–G♯, with the second
-  "doo" a note early.
+- **A measure Claude writes that the draft lacks is lost** (All My Loving, pages 1-2, bar 10,
+  "I'm away"): where Audiveris missed a barline, Claude is asked to write both bars into the
+  draft's measure; here it wrote the second as a measure of its own, with the next number,
+  which `reader.apply` drops without a word. Once in 68 kept answers.
+- **A key Claude misjudges** (All My Loving: every A as A♯, in two systems of each run, under
+  four sharps) gets a second look since 2026-12-01, which put both right. An accidental
+  given to one note or two does not (bar 8, the bass's A).
+- **All My Loving, pages 1-2**, besides: the second tenor's rhythm in bar 9, and a hyphen
+  after "Close" in bar 1. The first bar of B2, a third low in one run, was right in the next.
 - **Claude reads differently each run.** Thinking, or two readings compared, may steady
   it, at two to three times the cost; higher effort read handwriting worse (round 8).
 - **Handwriting:** on נערה במשקפים, five readings of systems 2 and 3 got 24 to 34 of 40

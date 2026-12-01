@@ -22,6 +22,19 @@ def test_tidy_drops_chords_and_credits():
     assert not s.recurse().getElementsByClass(m21.harmony.Harmony)
 
 
+def test_claudes_long_directions_are_kept():
+    from readablemusic.parts import merge_parts
+    from readablemusic.tidy import mark_words, tidy
+
+    def measure(number):
+        return m21.stream.Measure([m21.expressions.TextExpression("second time sing it softly, please"),
+                                   m21.note.Note("C4", quarterLength=4)], number=number)
+    score = m21.stream.Score([m21.stream.Part([measure(1), measure(2)])])
+    mark_words(score, {(0, 1), (3, 0), (0, 9)})  # the second measure is Claude's; the others are not there
+    words = tidy(merge_parts(score)).recurse().getElementsByClass(m21.expressions.TextExpression)
+    assert [t.measureNumber for t in words] == [2]
+
+
 def test_open_words_are_closed():
     part = m21.stream.Part()
     for text, syllabic in [("pa...", "begin"), ("la", "single"), ("hal", "begin"), ("le", "middle"), ("lu", "end"),

@@ -160,3 +160,12 @@ def test_a_metronome_mark_is_written_as_one():
     assert (mark.findtext("beat-unit"), mark.findtext("per-minute")) == ("quarter", "100")
     assert direction("♩. = 60", above=True).find(".//beat-unit-dot") is not None
     assert direction("Slowly", above=True).findtext(".//words") == "Slowly"
+
+
+def test_the_words_before_a_metronome_mark_are_words():
+    # All My Loving: "Fast four, ♩ = 180", in the text font, would show a box for the note.
+    assert direction("rit. ♩ = 60", above=True).findtext(".//words") == "rit."
+    for text in ("Fast four, ♩ = 180", "Fast four (♩ = 180)"):
+        kinds = direction(text, above=True).findall("direction-type")
+        assert [[c.tag for c in kind] for kind in kinds] == [["words"], ["metronome"]]
+        assert (kinds[0].findtext("words"), kinds[1].findtext("metronome/per-minute")) == ("Fast four", "180")

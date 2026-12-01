@@ -106,7 +106,7 @@ Decisions by the project owner:
     every staff by position and the others by name, clef and pitch, then gives the parts
     standard voice names. `clefs.py` rereads short runs of measures in a misread clef.
     `tidy.py` cleans the lyrics (ligatures, niqqud, words left open, lines of marks read as
-    words) and drops Audiveris's own chord symbols and long directions. The header,
+    words) and drops Audiveris's own chord symbols and its long directions. The header,
     footnotes, directions and chord symbols are written in. A first measure shorter than the
     bar, a pickup, is numbered 0, as printed scores number it (`parts.number_pickup`).
 11. **Last touches** (`staves.py`, `engrave.py`). Accidentals are printed where notation's
@@ -130,6 +130,9 @@ harm: the score then stays as Audiveris read it.
   (`notation.py`).
 - A measure replaces Audiveris's only where all its voices add up; a voice that does not
   add up to the time signature is shown to Claude for a second look.
+- Where nearly every note on a letter, all over a system, has an accidental that neither
+  the key signature nor the draft gives it, Claude has misread the key, or Audiveris a new
+  one: the system gets a second look too, and Claude's word then stands (`reader.off_key`).
 - A measure that adds up to two bars, with an event at the barline, becomes two (a
   barline Audiveris missed).
 - Where Claude's note or chord is a step from Audiveris's on the staff, the reading that
@@ -334,7 +337,11 @@ Lessons from the rounds (newest last):
   beside its original had 23 wrong A♯s. A kept answer replays its mistakes faithfully.
 - **Compare Claude's answer with what is already agreed** (tidy-up). The key was settled
   three times over, and nothing held the answer's accidentals against it. A short script
-  over the kept answers of all songs showed in seconds that it happened in this song only.
+  over the kept answers of all songs showed in seconds that it happened in this song only;
+  in the next run, with the check in, it happened in two other systems of it.
+- **Never drop part of an answer without a word** (tidy-up). A bar was lost because its
+  number was not in the draft, and neither the log nor any check said so; only the count of
+  the bars (16 for 17) did.
 - **Add up the figures of a report** (tidy-up). "12 songs whole, 8 to run again" was
   reported for 19 songs, one counted on both sides, until the write-up recounted them from
   the logs.

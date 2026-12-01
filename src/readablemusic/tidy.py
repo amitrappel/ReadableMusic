@@ -14,7 +14,7 @@ NIQQUD = re.compile(r"[֑-ׇ]")  # Hebrew cantillation marks and vowel points
 OPEN = ("begin", "middle")  # syllables that a later syllable of the same word must follow
 MAX_STRAY_SYLLABLES = 2  # a system's lyric line this short, of lone letters, is marks read as text
 STRAY = re.compile(r"\s*[a-zA-Z]?\s*")  # fermatas read as 'm', dynamics as 'f'; a lone Hebrew letter is sung
-MAX_DIRECTION_WORDS = 4  # longer "directions" are titles and credits that slipped through
+MAX_DIRECTION_WORDS = 4  # Audiveris's longer "directions" are titles and credits that slipped through
 
 
 def clean_text(text: str) -> str:
@@ -89,10 +89,21 @@ def close_words(part: m21.stream.Part) -> None:
                 after.syllabic = "begin" if after.syllabic == "middle" else "single"
 
 
+def mark_words(score: m21.stream.Score, rewritten: set) -> None:
+    """Mark the directions of the (part, measure) indices rewritten as Claude's, which leaves
+    out titles and credits: tidy keeps its long ones."""
+    parts = list(score.parts)
+    for p, k in rewritten:
+        measures = parts[p].getElementsByClass(m21.stream.Measure) if p < len(parts) else []
+        if k < len(measures):
+            for el in measures[k].recurse().getElementsByClass(m21.expressions.TextExpression):
+                el.editorial.claude = True
+
+
 def tidy(score: m21.stream.Score) -> m21.stream.Score:
-    """Drop chord symbols (also when read as text) and long text directions, in place."""
+    """Drop chord symbols (also when read as text) and Audiveris's long text directions, in place."""
     for el in list(score.recurse().getElementsByClass((m21.harmony.Harmony, m21.expressions.TextExpression))):
-        if (isinstance(el, m21.harmony.Harmony) or len(el.content.split()) > MAX_DIRECTION_WORDS
-                or CHORD_NAME.fullmatch(el.content.strip())):
+        if (isinstance(el, m21.harmony.Harmony) or CHORD_NAME.fullmatch(el.content.strip())
+                or (len(el.content.split()) > MAX_DIRECTION_WORDS and not el.editorial.get("claude"))):
             el.activeSite.remove(el)
     return score

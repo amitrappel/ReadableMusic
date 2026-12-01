@@ -1339,9 +1339,23 @@ Looked at beside the original, page 1 of All My Loving showed what no check had:
 the key of two systems for five sharps and wrote every A as A♯; the tempo mark is dropped
 for its five words; a bass bar is a third low. Only that page was compared.
 
+### All My Loving's key and tempo (2026-12-01)
+
+- `reader.off_key` finds a letter that Claude gives, nearly all over a system, an accidental
+  that neither the key nor the draft has, and has Claude look again, as at measures that do
+  not add up. It is not overruled, as Audiveris may have missed a new key. On the kept
+  answers it spoke up in this song's two systems only.
+- The limit of four words on directions holds for Audiveris's only (`tidy.mark_words`), and
+  words before a metronome mark are words, the mark a mark: the text font has no "♩".
+- 4 unit tests more (165). The replay of the 19 samples changed this song only.
+- All My Loving run again ($0.68) and both pages compared with the original: Claude made the
+  mistake in systems 4 and 5 this time, both were caught and put right, and the two sharps
+  left there are printed; the tempo mark is there. But bar 10 is lost: Claude wrote it as a
+  measure the draft does not have. The run before is in `work/samples-before-step-15`.
+
 ### Still open
 
-- The three mistakes of All My Loving, and the others seen in this run, are in
+- Bar 10 of All My Loving, and the other mistakes seen in these runs, are in
   [open-issues.md](open-issues.md).
 - The message for pages without staff lines has not been seen on the site, nor redirected
   output tried in PowerShell.
