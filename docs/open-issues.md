@@ -92,6 +92,10 @@ Where an item names a sample, it was seen there.
   2026-12-01 (`reader.join_extra`), but is still left out, with a line in the log, where it or
   the measure before is not whole bars or a measure of the draft is not in the answer. In
   such a system Audiveris's pitches are no longer weighed against Claude's.
+- **Hairpins are not asked for with a draft** (step 19, put off 2026-12-01): a change to the
+  request for a system makes the kept answers of every scan useless for the replay, and
+  running the six scans read with a draft again costs about $4 (pages 1-2). To be done
+  together with whatever else the next readings show missing from that request.
 - **האדון הרופא (round 13):** hairpins (bars 11 and 34) and falls (bar 17) are missing, and
   "doo" in bar 20 lacks its hyphen.
 - **Notes both readers have wrong, or only Claude has,** are not looked at again: where the
