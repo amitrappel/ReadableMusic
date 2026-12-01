@@ -718,6 +718,8 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
     if taken:
         log(f"Kept {taken} pitch(es) of Audiveris's a step from Claude's")
     fifths, ends = [running(p, "key/fifths", 0) for p in parts], {measures[-1] for measures in systems}
+    if (joined_up := disputes.curves(read, ends)):
+        log(f"Took {joined_up} slur(s) between two notes of one pitch for ties")
     if (carried := disputes.carry(read, ends)):
         log(f"Gave {carried} note(s) the accidental of the note tied to them")
     if look and (places := disputes.find(read, drafted, fifths, ends)):

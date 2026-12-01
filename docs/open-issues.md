@@ -96,8 +96,9 @@ Where an item names a sample, it was seen there.
   request for a system makes the kept answers of every scan useless for the replay, and
   running the six scans read with a draft again costs about $4 (pages 1-2). To be done
   together with whatever else the next readings show missing from that request.
-- **האדון הרופא (round 13):** hairpins (bars 11 and 34) and falls (bar 17) are missing, and
-  "doo" in bar 20 lacks its hyphen.
+- **האדון הרופא (round 13):** hairpins (bars 11 and 34) and falls (bar 17) are missing.
+- **A hyphen missed in a word** that the song has too seldom stays missed (Ave verum corpus,
+  bar 17: "ra tum").
 - **Notes both readers have wrong, or only Claude has,** are not looked at again: where the
   draft has no note to set against Claude's (All My Loving, bar 10: the second tenor's A
   sharp), or its rhythm has left Claude's. Ties over a system break are not looked at either.

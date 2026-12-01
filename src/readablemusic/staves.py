@@ -524,28 +524,37 @@ def restaff(text: str, count: int) -> str:
 def _print_accidentals(root: ET.Element) -> None:
     for part in root.findall("part"):
         key: dict[str, int] = {}
+        before: dict[tuple, int] = {}  # (staff, step, octave) -> the last alteration sung in the measure before
         for m in part.findall("measure"):
             if (fifths := m.findtext("attributes/key/fifths")) is not None:
-                key = key_alters(int(fifths))
+                key, before = key_alters(int(fifths)), {}
             state: dict[tuple, int] = {}  # (staff, step, octave) -> alteration in force
+            sung: dict[tuple, int] = {}  # and of the last note, tied ones included
             notes = [(t, k, n) for k, (t, n) in enumerate(onsets(m)) if n.tag == "note" and n.find("pitch") is not None]
             for _, _, n in sorted(notes, key=lambda x: x[:2]):
-                if n.find("tie[@type='stop']") is not None:
-                    continue
                 p = n.find("pitch")
                 alter, spot = round(float(p.findtext("alter") or 0)), (n.findtext("staff") or "1", p.findtext("step"), p.findtext("octave"))
-                if alter != state.get(spot, key.get(spot[1], 0)) and n.find("accidental") is None and alter in ACCIDENTAL_OF:
-                    sign = ET.Element("accidental")
+                sung[spot] = alter
+                if n.find("tie[@type='stop']") is not None:
+                    continue
+                due = key.get(spot[1], 0)
+                # The sign of the key again, after another in the measure before, as printed scores remind singers.
+                reminder = spot not in state and alter == due and before.get(spot, due) != due
+                if (reminder or alter != state.get(spot, due)) and n.find("accidental") is None and alter in ACCIDENTAL_OF:
+                    sign = ET.Element("accidental", {"cautionary": "yes"} if reminder else {})
                     sign.text = ACCIDENTAL_OF[alter]
                     insert(n, sign)
                 state[spot] = alter
+            before = sung
 
 
 def print_accidentals(text: str) -> str:
     """Print the accidentals that a score of MusicXML text lacks: where neither the key nor
     an earlier note on that line or space of the staff in the measure gives a note its
     alteration. A note tied over the barline keeps its own without one, but the notes after
-    it do not: Audiveris printed a C flat's flat only before the tie (האדון הרופא, bar 2)."""
+    it do not: Audiveris printed a C flat's flat only before the tie (האדון הרופא, bar 2). And
+    a reminder where a note has the key's alteration again after another in the measure
+    before (the owner's choice, 2026-12-01)."""
     head, root = parse(text)
     _print_accidentals(root)
     return unparse(head, root)

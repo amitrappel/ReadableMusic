@@ -1468,3 +1468,22 @@ The output has 786 of the 799 notes right, as many as Claude's answer; before, 7
 - All My Loving was asked twice ($0.11 before, without the system of its joined bar).
 - 7 unit tests more (179). The replay of the 19 samples changed האדון הרופא and the one note
   of All My Loving.
+
+## Ave verum corpus, bars 1–30 (round 14, 2026-12-01)
+
+Compared with the original by eye, every bar of the four voices: all 321 notes right, pitch
+and rhythm. It is no scan but a notation program's PDF whose symbols are drawn, so it says
+little of scans. What was wrong, and step 20:
+
+| Bars | Mistake | What was built |
+|---|---|---|
+| 12–13 | the tenor's tie over the system break missing: Claude wrote a slur that nothing ends | `disputes.curves`: a slur from a note to the next of the same pitch, which has no syllable, is a tie; over a system break also where its end was missed |
+| 18–19 | the alto's "un da" without its hyphen, printed only on the next system | `tidy.join_words`: a word is hyphenated where the song has the whole word so, twice at least and more often than not |
+| 17–18 | the soprano's "ra tum" | left: the word is in the song too seldom to be sure |
+| title | "Arrangement: Harry Boulton" for "Edited by" | `vision.Reading.items`: an editor's credit is printed as it is |
+| 9, 19 | the natural and flat that remind after another sign | `staves.print_accidentals`: a reminder where a note has the key's alteration again after another in the measure before, for every score (the owner's choice) |
+
+6 unit tests more (183 with round 13's). The replay of the 19 samples added 31 reminders on
+8 songs and hyphens on 16 syllables of 5, each checked against its original (Ave, Fair
+Phyllis, Mamma Mia, האדון הרופא, ניגע אל החלום). A first version of the hyphen rule compared
+pairs of syllables, and would have joined "pigí athanasías" in Agni Parthene.

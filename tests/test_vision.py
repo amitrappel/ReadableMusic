@@ -120,3 +120,12 @@ def test_on_a_scan_each_system_takes_the_clefs_of_the_first():
     assert corrections(xml, reading)[0] == {}  # the first measure has three parts for two staves
     # P1 is the top staff where it is shown, P3 the tenor's in both systems.
     assert corrections(xml, reading, scan=True)[0] == {"P1": "treble", "P3": "treble-8"}
+
+
+def test_an_editor_is_not_named_as_the_arranger():
+    # Ave verum corpus: "Edited by Harry Boulton" came out as "Arrangement: Harry Boulton".
+    def kinds(text):
+        return [(i.kind, i.name) for i in Reading([], 0, "", {"arranger": text}).items(0)]
+    assert kinds("Edited by Harry Boulton") == [("creator", "Edited by Harry Boulton")]
+    assert kinds("Deke Sharon") == [("arranger", "Deke Sharon")]
+    assert kinds("Eddie Arr") == [("arranger", "Eddie Arr")]

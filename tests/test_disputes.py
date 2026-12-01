@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 from PIL import Image
 
 from readablemusic import claude, disputes
-from readablemusic.disputes import carry, find, settle
+from readablemusic.disputes import carry, curves, find, settle
 from readablemusic.notation import parse_voice
 
 
@@ -63,6 +63,20 @@ def test_a_note_tied_to_one_before_goes_with_it():
     assert [(p.measure, p.ours, p.theirs) for p in places] == [(2, ["E4"], ["Eb4"])]
     settle(places, ["theirs"])
     assert read[3][1][1][0][0]["pitches"] == ["Eb4"] and read[2][1][1][0][0]["pitches"] == ["Gb4"]
+
+
+def test_a_slur_between_two_notes_of_one_pitch_is_a_tie():
+    # Ave verum corpus, bar 12: the curve off the end of the system, and nothing that ends it on the next.
+    read = reading(m1s1=["r 4, C4 4 [in], Eb4 2( [cru-]"], m2s1=["Eb4 4, D4 2 [ce], C4 4 [pro]"])
+    assert curves(read, {1}) == 1
+    a, b = read[1][1][1][0][-1], read[2][1][1][0][0]
+    assert (a["tie"], a["slurs"], b["slurs"]) == (True, (0, 0), (0, 0))
+    assert curves(reading(m1s1=["Eb4 2( [a], Eb4 2)"]), {1}) == 1
+    # Not where the second note has a syllable (אתה הצבת, bar 5), another pitch, or the slur goes on.
+    for voice in ("G4 4( [a-], G4 8) [rez]", "G4 4( [a], A4 8)", "G4 4( [a], G4 4, A4 4)"):
+        assert curves(reading(m1s1=[voice]), {1}) == 0
+    assert curves(reading(m1s1=["Eb4 1( [a]"], m2s1=["Eb4 2, D4 2)"]), {1}) == 0
+    assert curves(reading(m1s1=["Eb4 1( [a]"], m2s1=["Eb4 2, D4 2"]), {2}) == 0  # within a system its end would be seen
 
 
 def test_the_other_reading_takes_only_the_notes_that_differ():

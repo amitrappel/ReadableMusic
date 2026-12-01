@@ -381,6 +381,11 @@ Lessons from the rounds (newest last):
 - **Look at what a paid request will show before sending it** (round 13). The list of places
   held two chords tied in from the bar before, whose flat is not printed in their own: the
   cut-out would have led Claude to a wrong "correction".
+- **Run a rule on every song before proposing it** (round 14). A count over the 19 outputs
+  showed in a minute which rule changed what, and one wrong change among thirty; the rule
+  that made it was replaced before any code was written.
+- **Say what a sample is before drawing on it** (round 14). Ave verum corpus was taken for a
+  scan because the app treats it as one; its clean reading proves nothing of scans.
 - **Add up the figures of a report** (tidy-up). "12 songs whole, 8 to run again" was
   reported for 19 songs, one counted on both sides, until the write-up recounted them from
   the logs.

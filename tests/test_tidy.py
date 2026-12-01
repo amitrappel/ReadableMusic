@@ -35,6 +35,32 @@ def test_claudes_long_directions_are_kept():
     assert [t.measureNumber for t in words] == [2]
 
 
+def test_words_are_hyphenated_as_elsewhere_in_the_song():
+    from readablemusic.tidy import join_words
+
+    def part(text):
+        p = m21.stream.Part()
+        for word in text.split():
+            pieces = word.split("-")
+            for k, syllable in enumerate(pieces):
+                n = m21.note.Note("C4")
+                n.lyrics.append(m21.note.Lyric(syllable, syllabic="single" if len(pieces) == 1 else "begin" if k == 0
+                                               else "end" if k == len(pieces) - 1 else "middle"))
+                p.append(n)
+        return p
+
+    def said(p):
+        return "".join(n.lyric + ("-" if n.lyrics[0].syllabic in ("begin", "middle") else " ") for n in p.notes).strip()
+    score = m21.stream.Score([part("doo-lit-tle doc-tor doo-lit-tle"), part("doo lit-tle doc-tor, Doo-lit-tle")])
+    assert join_words(score) == 1
+    assert said(score.parts[1]) == "doo-lit-tle doc-tor, Doo-lit-tle"
+    # Not two words that hold a pair of syllables of another (Agni Parthene), scat alike, or a word once.
+    for text in ("pi-gí a-tha-na-sí-as Pa-na-gí-a Pa-na-gí-a", "drn-drn drn-drn drn-drn drn drn", "with-me with me",
+                 "lo-ver lo-ver lo ver lo ver"):
+        score = m21.stream.Score([part(text)])
+        assert join_words(score) == 0 and said(score.parts[0]) == text
+
+
 def test_open_words_are_closed():
     part = m21.stream.Part()
     for text, syllabic in [("pa...", "begin"), ("la", "single"), ("hal", "begin"), ("le", "middle"), ("lu", "end"),

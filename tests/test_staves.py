@@ -113,3 +113,31 @@ def test_a_flat_tied_over_the_barline_is_printed_again_on_the_next_note():
     out = ET.fromstring(print_accidentals(xml)[len(HEAD):])
     assert [[x.findtext("accidental") for x in m.iter("note")] for m in out.iter("measure")] == \
         [[None, None, None, "flat"], [None, "flat", None, "natural"]]
+
+
+def test_a_note_that_has_the_keys_alteration_again_is_marked_as_a_reminder():
+    # Ave verum corpus, bar 9: the tenor's F after F sharp in bar 8, printed with a natural.
+    def n(step, alter, tie=None):
+        return (f"<note><pitch><step>{step}</step>{f'<alter>{alter}</alter>' if alter else ''}<octave>3</octave></pitch>"
+                f"<duration>1</duration>{f'<tie type={chr(34)}{tie}{chr(34)}/>' if tie else ''}<voice>1</voice>"
+                "<type>quarter</type></note>")
+
+    def signs(*measures, change=""):
+        xml = HEAD + ('<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>T</part-name></score-part>'
+                      '</part-list><part id="P1">' + "".join(
+                          f'<measure number="{k}">' + ("<attributes><divisions>1</divisions><key><fifths>-2</fifths></key>"
+                                                       "</attributes>" if k == 1 else change) + "".join(notes) + "</measure>"
+                          for k, notes in enumerate(measures, 1)) + "</part></score-partwise>")
+        out = ET.fromstring(print_accidentals(xml)[len(HEAD):])
+        return [[(a.text, a.get("cautionary")) if (a := x.find("accidental")) is not None else None for x in m.iter("note")]
+                for m in out.iter("measure")]
+    sharp, reminder = ("sharp", None), ("natural", "yes")
+    assert signs([n("F", 1)], [n("F", 0), n("F", 0)], [n("F", 0)]) == [[sharp], [reminder, None], [None]]
+    assert signs([n("F", 1)], [n("G", 0)], [n("F", 0)]) == [[sharp], [None], [None]]  # a measure later there is no need
+    assert signs([n("F", 1), n("F", 0)], [n("F", 0)]) == [[sharp, ("natural", None)], [None]]
+    # After a tie over the barline, and after a measure held by one.
+    assert signs([n("F", 1, "start")], [n("F", 1, "stop"), n("F", 0)]) == [[sharp], [None, reminder]]
+    assert signs([n("F", 1, "start")], [n("F", 1, "stop")], [n("F", 0)]) == [[sharp], [None], [reminder]]
+    assert signs([n("E", 0)], [n("E", -1)]) == [[("natural", None)], [("flat", "yes")]]
+    assert signs([n("F", 1)], [n("F", 0)], change="<attributes><key><fifths>1</fifths></key></attributes>") == \
+        [[sharp], [("natural", None)]]

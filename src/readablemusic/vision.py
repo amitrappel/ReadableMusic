@@ -12,6 +12,7 @@ Runs only when ANTHROPIC_API_KEY is set (`uv run --env-file .env ...`), at about
 score. Any failure leaves the recognised score as it is.
 """
 
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,7 @@ from .reread import reread
 HEADER_ROOM = 14  # interlines after the staff start that hold a clef, 7 accidentals and a time
 MARGIN = 5  # interlines above and below the first system's staves
 HEADER_MIN = 0.03  # share of the page above the first system that is enlarged for the credits
+EDITOR = re.compile(r"\W*(edited|edition|editor|ed\.)", re.I)
 CREDIT_KINDS = ("title", "subtitle", "composer", "lyricist", "arranger")
 LEGIBILITY = ("clear", "partly", "poor")
 
@@ -90,7 +92,9 @@ class Reading:
     verses: bool = False  # the words are printed above the systems as lines of verse
 
     def items(self, page: int) -> list[Item]:
-        return [Item(kind, text, page, (0, 0, 0, 0), 0) for kind, text in self.credits.items()] + \
+        # An editor is no arranger, and what the page says of them is printed as it is.
+        credits = {"creator" if kind == "arranger" and EDITOR.match(text) else kind: text for kind, text in self.credits.items()}
+        return [Item(kind, text, page, (0, 0, 0, 0), 0) for kind, text in credits.items()] + \
             [Item("note", text, page, (0, 0, 0, 0), 0) for text in self.notes]
 
 

@@ -92,6 +92,32 @@ def carry(read: dict, ends: set[int]) -> int:
     return changed
 
 
+def curves(read: dict, ends: set[int]) -> int:
+    """Make ties of the slurs drawn from a note to the next one of the same pitch, where that
+    has no syllable of its own: Claude cannot tell them apart where the curve runs off the end
+    of a system (Ave verum corpus, bar 12). Return how many."""
+    made = 0
+
+    def join(a: dict, b: dict, closed: bool) -> int:
+        if not (a["pitches"] and a["slurs"][0] and not a["tie"] and set(a["pitches"]) == set(b["pitches"])
+                and not b["lyrics"] and closed):
+            return 0
+        a["tie"], a["slurs"] = True, (a["slurs"][0] - 1, a["slurs"][1])
+        b["slurs"] = (b["slurs"][0], max(b["slurs"][1] - 1, 0))
+        return 1
+    for k in sorted(read):
+        for s, voices in read[k][1].items():
+            for v in voices:
+                made += sum(join(a, b, b["slurs"][1] > 0) for a, b in zip(v, v[1:]))
+            for a in (v[-1] for v in voices if v):
+                for w in (w for w in read.get(k + 1, (None, {}))[1].get(s, []) if w):
+                    # Over a system break the end of the curve may have been missed, and nothing ends it.
+                    if (made_here := join(a, w[0], w[0]["slurs"][1] > 0 or (k in ends and not any(ev["slurs"][1] for ev in w)))):
+                        made += made_here
+                        break
+    return made
+
+
 def find(read: dict, drafted: dict, fifths: list[list[int]], ends: set[int]) -> list[Place]:
     """The places to look at again: where Claude's reading (read) and the draft (drafted: measure
     -> staff -> voices) have as many notes at the same time, or in the same order on a staff

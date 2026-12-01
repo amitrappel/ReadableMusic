@@ -4,6 +4,7 @@ symbols read by Audiveris (chords.py reads them better) and long text directions
 
 import re
 import unicodedata
+from collections import Counter
 
 import music21 as m21
 
@@ -14,6 +15,7 @@ NIQQUD = re.compile(r"[֑-ׇ]")  # Hebrew cantillation marks and vowel points
 OPEN = ("begin", "middle")  # syllables that a later syllable of the same word must follow
 MAX_STRAY_SYLLABLES = 2  # a system's lyric line this short, of lone letters, is marks read as text
 STRAY = re.compile(r"\s*[a-zA-Z]?\s*")  # fermatas read as 'm', dynamics as 'f'; a lone Hebrew letter is sung
+MAX_PIECES = 5  # into which a word whose hyphens were missed is cut at most
 MAX_DIRECTION_WORDS = 4  # Audiveris's longer "directions" are titles and credits that slipped through
 
 
@@ -87,6 +89,51 @@ def close_words(part: m21.stream.Part) -> None:
                 lyric.text += "-"
                 lyric.syllabic = "single" if lyric.syllabic == "begin" else "end"
                 after.syllabic = "begin" if after.syllabic == "middle" else "single"
+
+
+def join_words(score: m21.stream.Score) -> int:
+    """Hyphenate a word whose hyphens were missed where the song has the whole word, with
+    them, twice at least and more often than without (האדון הרופא, bar 20: "doo lit-tle";
+    Ave verum corpus, bar 18: "un da" over a system break). Whole words are compared, not
+    pairs of syllables: of "pi-gí a-tha-na-sí-as" the middle pair is in "Pa-na-gí-a". Not
+    syllables all alike, scat that is printed both ways. Return how many were joined."""
+    lines: list[list[list[m21.note.Lyric]]] = []  # of each voice's line of a verse, its words
+    for part in score.parts:
+        found: dict[tuple, list[m21.note.Lyric]] = {}
+        for n in part.recurse().notes:
+            voice = str(n.activeSite.id) if isinstance(n.activeSite, m21.stream.Voice) else "1"
+            for lyric in n.lyrics:
+                found.setdefault((voice, lyric.number), []).append(lyric)
+        for lyrics in found.values():
+            words: list[list[m21.note.Lyric]] = [[]]
+            for lyric in lyrics:
+                words[-1].append(lyric)
+                if lyric.syllabic not in OPEN:
+                    words.append([])
+            lines.append([w for w in words if w])
+
+    def spelled(words: list[list[m21.note.Lyric]]) -> tuple[str, ...]:
+        return tuple(re.sub(r"[^\w']", "", (lyric.text or "").lower()) for word in words for lyric in word)
+    known = Counter(spelled([w]) for words in lines for w in words if len(w) > 1)
+    apart: dict[tuple[str, ...], list[list[m21.note.Lyric]]] = {}
+    for words in lines:
+        k = 0
+        while k < len(words):
+            for n in range(min(MAX_PIECES, len(words) - k), 1, -1):
+                whole = spelled(words[k:k + n])
+                if known[whole] and len(set(whole)) > 1:
+                    apart.setdefault(whole, []).append([lyric for w in words[k:k + n] for lyric in w])
+                    k += n - 1
+                    break
+            k += 1
+    joined = 0
+    for whole, places in apart.items():
+        if known[whole] >= 2 and known[whole] > len(places):
+            for lyrics in places:
+                for lyric in lyrics:
+                    lyric.syllabic = "begin" if lyric is lyrics[0] else "end" if lyric is lyrics[-1] else "middle"
+                joined += 1
+    return joined
 
 
 def mark_words(score: m21.stream.Score, rewritten: set) -> None:

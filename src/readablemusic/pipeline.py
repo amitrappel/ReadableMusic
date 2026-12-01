@@ -45,7 +45,7 @@ from .progress import Step
 from .reader import SYSTEM_COST, page_systems, read_again
 from .staves import print_accidentals
 from .structure import settle, start
-from .tidy import clean_lyrics, drop_stray_lines, mark_words, tidy
+from .tidy import clean_lyrics, drop_stray_lines, join_words, mark_words, tidy
 from .vision import Reading, ask, correct
 
 MIN_STAFF_SHARE = 0.1  # pages with less staff evidence than this share of the best page may hold no music
@@ -349,6 +349,8 @@ def _assemble(book: Book, out_dir: Path) -> list[Path]:
             log(f"{'Gave' if whole else 'Reread'} {clefs} stretch(es) of music the clef of the rest of their part")
         footnotes = standardize_names(score, stacked)
         score = drop_repeated_text(tidy(clean_lyrics(score)), items)
+        if (words := join_words(score)):
+            log(f"Hyphenated {words} word(s) as elsewhere in the song")
         if (directions := add_directions(score, items, places, book.points)):
             log(f"Printed {directions} direction(s) from above the staves")
         if n == 0 and (added := add_chords(score, book.chords)):
