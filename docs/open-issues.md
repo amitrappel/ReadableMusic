@@ -133,8 +133,6 @@ Where an item names a sample, it was seen there.
   against the sizing table.
 - **No CAPTCHA and no volume:** a restart or redeploy loses jobs and results. See
   [deployment.md](deployment.md).
-- **The `hosting` branch** is still on GitHub, with no commit that `master` lacks (checked
-  2026-12-01) and unused; deleting it was left to the owner.
 - **Pages without staff lines** stop with a message (since 2026-12-01) not yet seen on the
   site itself; the command line's redirected output, now UTF-8, was not tried in PowerShell.
 
