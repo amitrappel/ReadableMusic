@@ -12,6 +12,9 @@ Where an item names a sample, it was seen there.
   was right, but for a staff it missed in one system of Michtav's. It costs a second reading, a minute a page, which
   is kept only where it agrees better; Michtav's second reading fails in Audiveris
   (`purgeVoices`, a null measure), and the first is kept.
+- **A staff that ends before the others of its system** makes Audiveris fail with that same
+  error, before the tidy-up too (a test page whose bass was a bar short, 2026-12-01); the
+  site then says that Audiveris could not read the pages.
 - **Barlines missed** shift every later measure. Where Claude reads the system, a measure
   that adds up to two bars is split again (on a notation program's PDF since round 11, as
   far as the cap allows); without Claude nothing mends it (BWV 10.7 degraded scan: 21
@@ -133,8 +136,7 @@ Where an item names a sample, it was seen there.
   against the sizing table.
 - **No CAPTCHA and no volume:** a restart or redeploy loses jobs and results. See
   [deployment.md](deployment.md).
-- **Pages without staff lines** stop with a message (since 2026-12-01) not yet seen on the
-  site itself; the command line's redirected output, now UTF-8, was not tried in PowerShell.
+- **The command line's redirected output**, UTF-8 since 2026-12-01, was not tried in PowerShell.
 
 ## The code
 

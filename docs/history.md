@@ -1368,5 +1368,10 @@ for its five words; a bass bar is a third low. Only that page was compared.
 ### Still open
 
 - The mistakes seen in these runs are in [open-issues.md](open-issues.md).
-- The message for pages without staff lines has not been seen on the site, nor redirected
-  output tried in PowerShell.
+- Redirected output has not been tried in PowerShell.
+
+### On the site (2026-12-01)
+
+Merged into `master` and pushed; Railway switched over about a minute later. A blank page was
+stopped with the new message, and a page of 48 notes engraved for the check came back with
+all of them, no access code given. The `hosting` branch was deleted from GitHub.
