@@ -92,10 +92,13 @@ Where an item names a sample, it was seen there.
   2026-12-01 (`reader.join_extra`), but is still left out, with a line in the log, where it or
   the measure before is not whole bars or a measure of the draft is not in the answer. In
   such a system Audiveris's pitches are no longer weighed against Claude's.
-- **Audiveris's pitches taken across rhythms:** on a staff of one voice `reader.measured`
-  pairs Claude's notes with the draft's by order where there are as many, also where their
-  rhythms differ; it moved two right notes of All My Loving's second tenor (bar 9). In the
-  other songs of pages 1-2 it changed three notes or chords that way, not checked.
+- **האדון הרופא (round 13):** Claude's ties over the repeat barlines (bars 1–2, 3–4, 38–39,
+  with the flat of the note after), the bass's C in bar 9, the chord of bar 35 and the
+  alto's E flat in bars 39–40; at 9, 35 and 39–40 the draft was right. Hairpins (bars 11 and
+  34) and falls (bar 17) are missing.
+- **Audiveris's pitches by order:** on a staff of one voice `reader.measured` pairs Claude's
+  notes with the draft's by order where both sing as many, also where their rhythms differ
+  (right in אתה הצבת, bar 9).
 - **A key Claude misjudges** (All My Loving: every A as A♯, in two systems of each run, under
   four sharps) gets a second look since 2026-12-01, which put both right. An accidental
   given to one note or two does not (bar 8, the bass's A; bar 10, the second tenor's).

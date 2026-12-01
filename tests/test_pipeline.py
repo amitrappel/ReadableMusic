@@ -4,6 +4,7 @@ from PIL import Image, ImageDraw
 
 from readablemusic import claude, pipeline
 from readablemusic.audiveris import AudiverisError, write_mxl
+from readablemusic.musicxml import inline_offsets, parse
 from readablemusic.pipeline import PoorImage, _keep, _kept, _problems, transcribe
 from readablemusic.vision import Reading
 
@@ -106,6 +107,21 @@ def test_a_scan_audiveris_reads_little_of_is_stopped_before_claude_reads_it(tmp_
     assert stop.value.cost is None
     # Claude's view of the first page waits for the run that goes on regardless.
     assert _kept(tmp_path / "out" / "work", [tmp_path / "page.png"]) == reading
+
+
+def test_a_direction_far_into_a_measure_of_fine_divisions_is_put_at_its_note():
+    # Verovio reads an offset over 32,767 as a negative one.
+    def measure(offset):
+        return ("<?xml version='1.0'?><score-partwise><part id='P1'><measure number='1'><direction><direction-type><dynamics>"
+                f"<mf/></dynamics></direction-type><offset>{offset}</offset></direction>"
+                + "".join(f"<note><rest/><duration>{d}</duration><voice>1</voice></note>" for d in (30240, 5040, 5040))
+                + "<backup><duration>40320</duration></backup><note><rest/><duration>40320</duration><voice>2</voice></note>"
+                "</measure></part></score-partwise>")
+    assert inline_offsets(measure(25200)) == measure(25200)
+    moved = parse(inline_offsets(measure(35280)))[1].find(".//measure")
+    assert [c.tag for c in moved] == ["note", "note", "direction", "note", "backup", "note"] and moved.find(".//offset") is None
+    late = parse(inline_offsets(measure(37800)))[1].find(".//measure")
+    assert late[2].findtext("offset") == "2520"
 
 
 def test_a_scan_is_poor_where_audiveris_reads_little_or_claude_little():

@@ -16,6 +16,7 @@ from .chords import Chord, add_chords, text_chords
 from .clefs import fix_clefs
 from .engrave import line_breaks
 from .fresh import poor, read_fresh
+from .musicxml import inline_offsets
 from .notation import beam, open_endings
 from .ocr import read_scan_text, repair_hebrew_credits
 from .pages import (
@@ -359,7 +360,8 @@ def _assemble(book: Book, out_dir: Path) -> list[Path]:
         write_page_text(dest, items if n == 0 else [], footnotes)
         if n == 0 and reading and not scanned and (changed := correct(dest, reading)):
             log(f"Read again as Claude saw the first system: {changed}")
-        dest.write_text(line_breaks(print_accidentals(dest.read_text(encoding="utf-8"))), encoding="utf-8")
+        xml = inline_offsets(dest.read_text(encoding="utf-8"))
+        dest.write_text(line_breaks(print_accidentals(xml)), encoding="utf-8")
         log(f"Wrote {dest} ({len(score.parts)} parts)")
         results.append(dest)
     return results

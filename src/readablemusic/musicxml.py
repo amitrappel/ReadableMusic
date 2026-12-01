@@ -26,6 +26,7 @@ ATTRIBUTE_ORDER = ["footnote", "level", "divisions", "key", "time", "staves", "p
 NOTE_ORDER = ["grace", "cue", "chord", "pitch", "unpitched", "rest", "duration", "tie", "instrument", "footnote",
               "level", "voice", "type", "dot", "accidental", "time-modification", "stem", "notehead",
               "notehead-text", "staff", "beam", "notations", "lyric", "play", "listen"]
+LONGEST_OFFSET = 32767  # Verovio reads a longer one as a negative number
 
 
 def parse(text: str) -> tuple[str, ET.Element]:
@@ -112,6 +113,32 @@ def onsets(measure: ET.Element) -> list[tuple[int, ET.Element]]:
         else:
             out.append((t, el))
     return out
+
+
+def inline_offsets(text: str) -> str:
+    """Put directions and chord symbols whose offset is longer than Verovio reads, as music21
+    writes them where a measure has several voices, before the note they are at (האדון הרופא,
+    bar 34: the mf over the last eighth came out three beats before the bar)."""
+    head, root = parse(text)
+    moved = False
+    for measure in root.iter("measure"):
+        for at, el in onsets(measure):
+            offset = el.find("offset") if el.tag in ("direction", "harmony") else None
+            if offset is None or int(offset.text) <= LONGEST_OFFSET:
+                continue
+            due = at + int(offset.text)
+            notes = [(t, n) for t, n in onsets(measure) if n.tag == "note" and n.find("chord") is None and t <= due]
+            if not notes:
+                continue
+            t, note = max(notes, key=lambda x: x[0])
+            measure.remove(el)
+            measure.insert(list(measure).index(note), el)
+            if due > t:
+                offset.text = str(due - t)
+            else:
+                el.remove(offset)
+            moved = True
+    return unparse(head, root) if moved else text
 
 
 def running(part: ET.Element, tag: str, default: int) -> list[int]:

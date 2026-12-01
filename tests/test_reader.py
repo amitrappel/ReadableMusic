@@ -7,7 +7,17 @@ from test_notation import note
 
 from readablemusic.chords import Chord, add_chords, chord_symbol
 from readablemusic.notation import parse_event, parse_voice, shared, voices_of
-from readablemusic.reader import apply, doubts, keep_syllables, level, measured, octaves, off_key, unsure
+from readablemusic.reader import (
+    apply,
+    doubts,
+    keep_syllables,
+    level,
+    measured,
+    octaves,
+    off_key,
+    unsure,
+    whole_voices,
+)
 
 
 def test_a_lone_note_on_a_staff_of_two_parts_is_sung_by_both():
@@ -145,6 +155,71 @@ def test_claude_looks_again_at_measures_that_do_not_add_up():
         "- measure 2, staff 1, voice 1: its notes add up to 4 eighths, but a measure of 3/8 has 3",
         "- measure 4, staff 1, voice 1: its notes add up to 4 eighths, but a measure of 3/8 has 3"]
     assert doubts(answer_of((2, "Eb5 4 x")), [part], {"2": 1})[0].startswith("- measure 2, staff 1, voice 1: not an event")
+
+
+def test_a_voice_cut_into_its_notes_is_whole_again():
+    # האדון הרופא, bar 1: staff 3 listed twice, its soprano as five voices of one note.
+    def voices(*staves):
+        answer = whole_voices({"measures": [{"number": "1", "staves": [{"staff": s, "voices": list(v)} for s, v in staves]}]})
+        return [(s["staff"], s["voices"]) for s in answer["measures"][0]["staves"]]
+    notes = ["Eb5 4 [pa]", "Eb5 4 [pa]", "Eb5 4 [pa]", "Eb5 8 [pa]", "Eb5 8~ [ra]"]
+    alto, bass = "Ab4+Bb4 4, G4+Bb4 2.", "C4 1"
+    assert voices((3, notes), (3, [alto]), (5, [bass])) == [(3, [", ".join(notes), alto]), (5, [bass])]
+    # Not two short voices, which may sound together, nor notes that do not fill the measure.
+    assert voices((1, ["E5 2", "C5 2"]), (2, [bass])) == [(1, ["E5 2", "C5 2"]), (2, [bass])]
+    assert voices((1, notes[:4]), (2, [bass])) == [(1, notes[:4]), (2, [bass])]
+    assert voices((1, ["E5 2, D5 4", "x", "r 4"]), (2, [bass])) == [(1, ["E5 2, D5 4", "x", "r 4"]), (2, [bass])]
+    # What is left so is looked at again, also in the first measure, which may be short.
+    part = fours([note("G4", "whole", 96)] * 2)
+    answer = {"measures": [{"number": "0", "staves": [{"staff": 1, "voices": ["E5 2", "C5 1"]}]}]}
+    assert doubts(answer, [part], {"0": 0}) == ["- measure 0: its voices do not all last as long"]
+
+
+def test_the_drafts_pitches_are_weighed_for_the_same_notes_only():
+    # All My Loving, bar 9: the draft missed a tie, so as many events are not the same notes.
+    tenor = parse_voice("F#3 4, r 8, A3 8~, A3 4, G#3 8, F#3 8~", 24)
+    draft = parse_voice("F#3 4, A3 8, G#3 8, F#3 8~, F#3 2", 24)
+    assert measured({1: [tenor]}, {1: [draft]}, {1: 23}) == 0
+    # Its bars 4 and 6: the draft read the heads of tied notes, the tie under them, a step low.
+    for ours, theirs in (("G#4 4., G#4 8~, G#4 8, F#4 4, E4 8~", "G#4 4., G#4 4, F#4 4, D#4 8"),
+                         ("E4 4., E4 8~, E4 4, D#4 4", "E4 4., D#4 2, D#4 4")):
+        assert measured({1: [parse_voice(ours, 24)]}, {1: [parse_voice(theirs, 24)]}, {1: 30}) == 0
+    # אתה הצבת, bar 9: one voice of two notes in both, whatever their rhythm.
+    tune = parse_voice("C5 4, Eb5 8", 24)
+    assert measured({1: [tune]}, {1: [parse_voice("r 4, D5 4, G4+Eb5 4", 24)]}, {1: 30}) == 1
+    assert tune[0]["pitches"] == ["D5"]
+    # האדון הרופא, bar 2: a triplet in the draft's alto moved its later notes an eighth.
+    soprano = parse_voice("Eb5 8, Eb5 8, Eb5 8, Eb5 8~, Eb5 8, Eb5 8, Eb5 8, Eb5 8", 24)
+    alto = parse_voice("G4+Bb4 8, Gb4+Bb4 8, Gb4+Bb4 8, F4+Ab4 8~, F4+Ab4 8, Gb4+Bb4 8, F4+Ab4 8, Ab4+Bb4 8", 24)
+    drafted = parse_voice("G4 8t, Gb4+Bb4 8t, Gb4+Bb4 8t, F4+Ab4 8~, F4+Ab4 8, Gb4+Bb4 8, F4+Ab4 8, Ab4+Bb4 8", 24)
+    assert measured({1: [soprano, alto]}, {1: [soprano, drafted]}, {1: 30}) == 0
+
+
+def test_a_tie_goes_on_in_another_of_audiveriss_parts():
+    # האדון הרופא, bars 26-27: the top staff is Audiveris's first part in one system, its third in the next.
+    hide = "<attributes><staff-details print-object='{}'/></attributes>"
+    def part(name, *printed):
+        head = "<attributes><divisions>24</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>"
+        return ET.fromstring(f"<part id='{name}'>" + "".join(
+            f"<measure number='{k}'>{head if k == 1 else ''}{hide.format(p)}{note('C5', 'whole', 96)}</measure>"
+            for k, p in enumerate(printed, 1)) + "</part>")
+    parts = [part("P1", "yes", "no"), part("P2", "no", "yes"), part("P3", "yes", "yes")]
+
+    def answer(number, *voices):
+        return {"measures": [{"number": number, "staves": [{"staff": s, "voices": [v]} for s, v in enumerate(voices, 1)]}],
+                "chords": [], "texts": [], "endings": [], "repeats": []}
+    apply(parts, [[0], [1]], [answer("1", "C5 1~", "r 1", "A3 1~"), answer("2", "r 1", "C5 1", "A3 1")], log=lambda m: None)
+    ties = [[[t.get("type") for t in m.iter("tie")] for m in p.findall("measure")] for p in parts]
+    assert ties == [[["start"], []], [[], ["stop"]], [["start"], ["stop"]]]
+
+
+def test_words_within_the_last_note_are_printed_with_it():
+    # האדון הרופא, bar 23: "D.S.", over the last rest's second half, was put after the barline.
+    part = fours([note("G4", "whole", 96)] * 2)
+    answer = answer_of((1, "G4 2., r 4"), texts=[{"measure": "1", "quarters": 3.5, "staff": 1, "above": False, "text": "D.S."}])
+    apply([part], [[0, 1]], [answer], log=lambda m: None)
+    second = part.findall("measure")[1]
+    assert [c.tag for c in second] == ["note", "direction", "note"] and second.findtext(".//words") == "D.S."
 
 
 def test_claude_looks_again_where_it_read_another_key():

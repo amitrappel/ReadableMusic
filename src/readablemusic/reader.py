@@ -51,10 +51,12 @@ from .musicxml import (
     onsets,
     parse,
     running,
+    shown,
     systems_of,
     unparse,
 )
 from .notation import (
+    DIVISIONS,
     SIGN,
     add_endings,
     add_repeats,
@@ -255,7 +257,39 @@ def ask(client, image: Image.Image, text: str, log, before: dict | None = None, 
     if got is None:
         log(f"Claude did not read a system ({stop}, ${cost:.3f})")
         return None
-    return {"cost": cost, **got}
+    return {"cost": cost, **whole_voices(got)}
+
+
+def whole_voices(answer: dict) -> dict:
+    """Claude's answer with each staff once in a measure, and a voice cut into its notes, each
+    given as a voice, joined again where together they last as long as the measure's other
+    voices: the soprano of האדון הרופא, bar 1, was five voices, on a staff listed twice."""
+    for got in answer["measures"]:
+        staves: dict[int, list[str]] = {}
+        for s in got["staves"]:
+            staves.setdefault(s["staff"], []).extend(s["voices"])
+        try:
+            lengths = {v: _quarters(v, DIVISIONS) for vs in staves.values() for v in vs}
+        except ValueError:
+            lengths = {}
+        bar = max(lengths.values(), default=Fraction(0))
+        got["staves"] = [{"staff": s, "voices": _joined(vs, lengths, bar)} for s, vs in staves.items()]
+    return answer
+
+
+def _joined(voices: list[str], lengths: dict[str, Fraction], bar: Fraction) -> list[str]:
+    out: list[str] = []
+    cut: list[str] = []  # the notes of a voice so far
+    for v in voices:
+        if len(lengths) and 0 < lengths[v] < bar and len(parse_voice(v, DIVISIONS)) == 1:
+            cut.append(v)
+            if len(cut) > 2 and sum(lengths[c] for c in cut) == bar:
+                out.append(", ".join(cut))
+                cut = []
+        else:
+            out += cut + [v]
+            cut = []
+    return out + cut
 
 
 def _bare(voice: str) -> str:
@@ -303,17 +337,36 @@ def _timed(voices: list[list[dict]]) -> list[tuple[int, int, dict]]:
 
 def _pairs(ours: list[list[dict]], theirs: list[list[dict]]) -> list[tuple[dict, list[str]]]:
     """Claude's events on a staff with the draft's pitches for each: in order, where the staff
-    has one voice in both with as many events; else the draft's one event at the same time
-    with as many notes."""
+    has one voice in both that sings as many notes, notes tied together being one (All My
+    Loving, bar 9: a tie the draft missed put every later note beside the one before it); else
+    the draft's one event at the same time with as many notes, in a voice that has kept to
+    Claude's rhythm until then (האדון הרופא, bar 2: a triplet read for three eighths moved
+    the rest of the voice)."""
     if len(ours) == len(theirs) == 1:
-        a, b = [ev for ev in ours[0] if ev["pitches"]], [ev["pitches"] for ev in theirs[0] if ev["pitches"]]
-        return list(zip(a, b)) if len(a) == len(b) else []
-    drafted = _timed(theirs)
+        a, b = _sung(ours[0]), _sung(theirs[0])
+        return [(ev, d[0]["pitches"]) for group, d in zip(a, b) for ev in group] if len(a) == len(b) else []
     out = []
-    for t, _, ev in _timed(ours):
-        found = [d["pitches"] for u, _, d in drafted if u == t and len(d["pitches"]) == len(ev["pitches"])]
-        if len(found) == 1:
-            out.append((ev, found[0]))
+    for voice in ours:
+        starts = {t for t, _, _ in _timed([voice])}
+        for t, _, ev in _timed([voice]):
+            found = [d["pitches"] for other in map(lambda v: _timed([v]), theirs) for u, _, d in other
+                     if u == t and len(d["pitches"]) == len(ev["pitches"]) and {w for w, _, _ in other if w <= t} <= starts]
+            if len(found) == 1:
+                out.append((ev, found[0]))
+    return out
+
+
+def _sung(voice: list[dict]) -> list[list[dict]]:
+    """The notes of a voice, each the events tied together into it."""
+    out: list[list[dict]] = []
+    before = None
+    for ev in voice:
+        if ev["pitches"]:
+            if before and before["tie"] and before["pitches"] == ev["pitches"]:
+                out[-1].append(ev)
+            else:
+                out.append([ev])
+        before = ev if ev["pitches"] else None
     return out
 
 
@@ -325,14 +378,17 @@ def measured(read: dict[int, list[list[dict]]], drafted: dict[int, list[list[dic
     D. The reading wins that clashes less with the other notes sounding then (a semitone, or
     a seventh or ninth that is one): Claude read an alto's chord a step low (האדון הרופא,
     bar 4), Audiveris a tenor's head with a tie under it (bar 8). Where they clash as much,
-    a lone note on a staff of one voice takes the draft's pitch. Return the notes changed."""
+    a lone note on a staff of one voice takes the draft's pitch. A note tied to another keeps
+    its own: Audiveris reads a head with a tie under it a step low (All My Loving, bars 4 and
+    6). Return the notes changed."""
     timed = [(t, end, ev) for vs in read.values() for t, end, ev in _timed(vs)]
+    tied = {id(ev) for vs in read.values() for v in vs for group in _sung(v) for ev in group if len(group) > 1 or ev["tie"]}
     changed = 0
     for s, vs in read.items():
         lone, bottom = len(vs) == len(drafted.get(s, [])) == 1, bottoms[s]
         for ev, theirs in _pairs(vs, drafted.get(s, [])):
             ours, theirs = sorted(ev["pitches"], key=_step), sorted(theirs, key=_step)
-            if len(ours) != len(theirs) or {_step(b) - _step(a) for a, b in zip(ours, theirs)} not in ({1}, {-1}) \
+            if id(ev) in tied or len(ours) != len(theirs) or {_step(b) - _step(a) for a, b in zip(ours, theirs)} not in ({1}, {-1}) \
                     or not all(bottom <= _step(x) <= bottom + 8 or bottom <= _step(y) <= bottom + 8
                                for x, y in zip(ours, theirs)):
                 continue
@@ -347,14 +403,16 @@ def measured(read: dict[int, list[list[dict]]], drafted: dict[int, list[list[dic
 
 def doubts(answer: dict, parts: list[ET.Element], numbers: dict[str, int]) -> list[str]:
     """What to have Claude look at again in its reading of a system: measures that are not
-    in the format, and voices that do not add up to the time signature. The first and last
-    measures may be short, and a measure may hold two where Audiveris missed a barline."""
+    in the format, voices that do not add up to the time signature, and a measure whose
+    voices do not last equally long. The first and last measures may be short, and a measure
+    may hold two where Audiveris missed a barline."""
     divisions = [running(part, "divisions", 1) for part in parts]
     bars, last = [_bars(part) for part in parts], len(parts[0].findall("measure")) - 1
     out = []
     for got in answer.get("measures", []):
         if (k := numbers.get(got["number"])) is None:
             continue
+        before, lengths = len(out), set()
         for staff in got["staves"]:
             s = staff["staff"]
             if not 1 <= s <= len(parts):
@@ -367,6 +425,7 @@ def doubts(answer: dict, parts: list[ET.Element], numbers: dict[str, int]) -> li
                     out.append(f"- {where}: {e}")
                     continue
                 total, bar = sum(Fraction(ev["duration"], divisions[s - 1][k]) for ev in events), bars[s - 1][k]
+                lengths.add(total)
                 ends = {sum(Fraction(ev["duration"], divisions[s - 1][k]) for ev in events[:j + 1]) for j in range(len(events))}
                 n = total / bar if bar else Fraction(1)
                 if n == 1 or (n < 1 and k in (0, last)) or (n.denominator == 1 and all(j * bar in ends for j in range(1, int(n)))):
@@ -380,6 +439,8 @@ def doubts(answer: dict, parts: list[ET.Element], numbers: dict[str, int]) -> li
                 name = UNITS.get(int(kind) if kind and kind.isdigit() else 4, "quarters")
                 out.append(f"- {where}: its notes add up to {total / unit} {name}, but a measure of "
                            f"{beats}/{kind} has {bar / unit}")
+        if len(lengths) > 1 and len(out) == before:
+            out.append(f"- measure {got['number']}: its voices do not all last as long")
     return out
 
 
@@ -740,6 +801,15 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
                                                      for s2, _, _, st2, a2, t2 in found):
             continue
         texts.setdefault((staff - 1, k), []).append((q, direction(text, above)))
+    # Audiveris can have a staff in another of its parts from one system to the next.
+    visible, follows = [shown(p) for p in parts], {}  # (part, last measure of a system) -> the part that goes on
+    for a in systems[:-1]:
+        at, _, bars = moved[a[-1]]
+        k = at + bars - 1
+        here, there = ([p for p, v in enumerate(visible) if v[j]] for j in (k, k + 1))
+        if here != there and len(here) == len(there):
+            follows.update({(p, k): q for p, q in zip(here, there)})
+    precedes = {(q, k + 1): p for (p, k), q in follows.items()}
     # A staff that two parts share holds chords on one stem; Claude cannot tell from a poor
     # scan which notes have a second stem, but there a lone note is one both parts sing.
     duets = []
@@ -755,7 +825,9 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
             changed += list(voices_of(m, divisions[p][k]).values()) != [_bare(v).split(", ") for v in staves[p + 1]]
             ours = shared(voices[p + 1][0]) if duets[p] and len(voices[p + 1]) == 1 else voices[p + 1]
             length = sum(ev["duration"] for ev in ours[0])
-            here = [(min(max(round(q * divisions[p][k]), 0), length), el) for q, el in texts.get((p, k), [])]
+            last = length - ours[0][-1]["duration"] if ours[0] else 0  # words within the last note go with it
+            here = [(min(max(round(q * divisions[p][k]), 0), length if el.find("direction-type/wedge") is not None else last), el)
+                    for q, el in texts.get((p, k), [])]
             words += sum(el.find("direction-type/wedge") is None for _, el in here)
             if only is not None:
                 try:
@@ -764,15 +836,16 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
                 except ValueError:
                     pass
             # A tie over the barline ends on its pitch, in whichever voice Claude put it.
-            held = set().union(*ties_out(part.findall("measure")[k - 1]).values()) if k else set()
+            held = set().union(*ties_out(parts[precedes.get((p, k), p)].findall("measure")[k - 1]).values()) if k else set()
             sung += replace(m, ours, {v: held for v in range(1, len(ours) + 1)}, fifths[p][k], here, open_words[p],
                             keep_words=only is not None)
             rewritten.add((p, k))
     for p, part in enumerate(parts):
         measures = part.findall("measure")
         for k, m in enumerate(measures):
-            if (p, k) in rewritten or (p, k + 1) in rewritten:
-                close_ties(m, measures[k + 1] if k + 1 < len(measures) else None)
+            q = follows.get((p, k), p)
+            if (p, k) in rewritten or (q, k + 1) in rewritten:
+                close_ties(m, parts[q].findall("measure")[k + 1] if k + 1 < len(measures) else None)
     number_slurs(parts)
     added = add_endings(parts, endings, {moved[k][0] + j for numbers, answer in zip(numbered, marked) if answer
                                          for k in numbers.values() for j in range(moved[k][2])}), add_repeats(parts, repeats)

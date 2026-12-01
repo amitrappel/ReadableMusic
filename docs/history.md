@@ -1403,3 +1403,41 @@ draft pays. It pays. The answers and the scripts are in `work/experiments` (not 
 
 Not measured: another song, another run, higher effort, handwriting (where Audiveris reads
 next to nothing and Claude reads alone already).
+
+## האדון הרופא, all 41 bars (round 13, from 2026-12-01)
+
+Both pages compared with the original, every bar of every staff, before the owner's own
+reading. Most of it is right. The mistakes:
+
+| Bars | Mistake | Cause |
+|---|---|---|
+| 1 | no soprano, and no words | Claude listed staff 3 twice, the soprano as five voices of one note each; the last listing was kept, and a short voice in the first measure passes as a pickup |
+| 2 | the alto's third and sixth eighths F and A flat for G flat and B flat | Audiveris's pitches taken by onset from a voice whose rhythm it misread (a triplet for three eighths) |
+| 26–27 | the sopranos' and altos' ties over the system break missing | Audiveris has their staff in its first part in one system and its third in the next, and a tie that does not go on in its own part is dropped |
+| 34 | the mf three beats before the bar | music21 writes an offset of 35,280, which Verovio reads as a 16-bit number |
+| 23 | "D.S." after the barline | it stands over the second half of the last rest, and was put after it |
+| 1–2, 3–4, 38–39 | ties of the alto and bass over the repeat barlines missing, and the flat of the first note after | Claude |
+| 9 | the bass's C as A flat, twice | Claude; the draft had C |
+| 35 | the alto's G as A flat, the tenors' D flat and F as C and E flat | Claude; the draft was right |
+| 39–40 | the alto's E flat as E natural | Claude, the natural being the G's; the draft was right |
+| 20 | "doo" without its hyphen | Claude |
+| 11, 34 | hairpins missing | Audiveris read one; Claude is not asked for them with a draft |
+| 17 | falls after the last notes | not supported |
+
+### What was built (step 17: the first five)
+
+- `reader.whole_voices`: each staff once in a measure, and a voice cut into three notes or
+  more whole again; a measure whose voices do not last equally long gets a second look, the
+  first and last included.
+- `reader._pairs`: the draft's pitch is weighed by time only in a voice that has kept to
+  Claude's rhythm until then, and by order only where both sing as many notes, tied ones
+  counted once. A tied note keeps Claude's pitch: Audiveris reads a head with a tie under
+  it a step low (bar 8 here, and All My Loving's bars 4 and 6, which a first version of this
+  change got wrong and the replay showed).
+- Ties go on, and are closed, in the part that has the staff in the next system.
+- `musicxml.inline_offsets`: a direction or chord symbol whose offset is over 32,767 is put
+  before its note. Words within a measure's last note go with it.
+
+5 unit tests more (172). The replay of the 19 samples, from the kept answers, changed this
+song only, the notes listed above; אתה הצבת's bar 9, where the draft's D is right, is kept.
+The output has 786 of the 799 notes right, as many as Claude's answer; before, 777.

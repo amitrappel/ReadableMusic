@@ -140,7 +140,8 @@ harm: the score then stays as Audiveris read it.
 - Where Claude's note or chord is a step from Audiveris's on the staff, the reading that
   clashes less with the other voices wins; where they clash as much, a lone note on a
   staff of one voice takes Audiveris's pitch, which measures heads against the lines that
-  Claude judges by eye.
+  Claude judges by eye. Only notes that are surely the same are compared, and a tied note
+  keeps Claude's pitch, as Audiveris reads a head with a tie under it a step low.
 - On a staff two parts share, a lone note among chords is one both sing and gets a second
   stem. Syllables stay in their voice; words printed in both systems' images go with the
   lower one.
@@ -356,6 +357,13 @@ Lessons from the rounds (newest last):
   already read bar by bar settled it, and the limits that decide were written down before
   the run. Where other readings agree against the answer key, look at the page again: they
   were wrong all three times, but it was the key that had to be proved.
+- **Score each step, not only the result** (round 13). With the notes of one song checked,
+  Claude's answer had 13 wrong and the output 22: nine were added by the steps after it,
+  which nobody had suspected. A song read whole gives an answer key that scores every step
+  for nothing.
+- **Try a fix on every sample, however narrow it looks** (round 13). Counting tied notes once
+  put one song's bar right and two right bars of another wrong; the replay of all samples
+  showed it in two minutes.
 - **Add up the figures of a report** (tidy-up). "12 songs whole, 8 to run again" was
   reported for 19 songs, one counted on both sides, until the write-up recounted them from
   the logs.
