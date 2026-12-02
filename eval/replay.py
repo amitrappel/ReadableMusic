@@ -13,7 +13,10 @@ first on the path for one of the runs:
 Audiveris is replaced by the saved project and export, and the export after the PDF's
 corrections returns the saved .mxl, so those corrections show in the project's hashes only.
 
-Claude is never asked. Where a run kept Claude's answers (work/claude, since 2026-11-29)
+Claude is never asked, but with --send: then a request the code now makes differently, and
+only such a request, is sent, and its answer kept beside the others, so that the next replay
+has it (a change to what is asked costs only what is new; run with `uv run --env-file .env`).
+Where a run kept Claude's answers (work/claude, since 2026-11-29)
 and Audiveris's reading before Claude changed it (<input> - audiveris.mxl), the steps that
 ask Claude run again from that reading and get the kept answers, so every step after the
 answers is checked; a request the code now makes differently gets none. Older runs replay
@@ -32,7 +35,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-os.environ.pop("ANTHROPIC_API_KEY", None)
+KEY = os.environ.pop("ANTHROPIC_API_KEY", None)  # used with --send only
 os.environ.setdefault("TESSDATA_PREFIX", str(ROOT / "tools" / "tessdata"))
 
 import reportlab.rl_config  # noqa: E402
@@ -44,7 +47,8 @@ from readablemusic import audiveris, claude  # noqa: E402
 from readablemusic.engrave import to_pdf  # noqa: E402
 from readablemusic.pipeline import transcribe  # noqa: E402
 
-ASK = claude.answer  # asks Claude: never called here, where no key is set
+ASK = claude.answer  # asks Claude: called only with --send, for a request no answer was kept for
+SENT = {"cost": 0.0, "requests": 0}
 
 SAMPLES = ROOT / "work" / "samples"
 RAW = ROOT / "samples" / "raw"
@@ -72,14 +76,30 @@ def hashes(omr: Path) -> str:
         return "".join(f"{name} {hashlib.sha1(z.read(name)).hexdigest()}\n" for name in sorted(z.namelist()))
 
 
-def replay(saved: Path, raw: Path, dest: Path) -> None:
+def replay(saved: Path, raw: Path, dest: Path, send: bool = False) -> None:
     stem = raw.stem
     # Claude's steps change Audiveris's reading in place: a run that kept Claude's answers
     # also kept the reading as Audiveris left it, and the steps run again from there.
     answers, audiveris_read = saved / "claude", saved / f"{stem} - audiveris.mxl"
     asks = answers.is_dir() and audiveris_read.is_file() and hasattr(claude, "recorded")
     first = audiveris_read if asks else saved / f"{stem}.mxl"
-    if asks:
+    if asks and send:
+        os.environ["ANTHROPIC_API_KEY"] = KEY or ""
+
+        def answer(client, messages, schema, max_tokens, what="answer"):
+            got = claude.recorded(answers, client, messages, schema, max_tokens, what)
+            if got[2] != "not recorded":
+                return got
+            record, claude.RECORD = claude.RECORD, answers  # kept with the sample's own
+            try:
+                got = ASK(client, messages, schema, max_tokens, what)
+            finally:
+                claude.RECORD = record
+            SENT["cost"] += got[1]
+            SENT["requests"] += 1
+            return got
+        claude.answer = answer
+    elif asks:
         os.environ["ANTHROPIC_API_KEY"] = "replay"  # never sent: every answer is a kept one
         claude.answer = functools.partial(claude.recorded, answers)
     else:
@@ -124,7 +144,10 @@ def main() -> None:
     parser.add_argument("label", help="the folder in work/replay to write to")
     parser.add_argument("names", nargs="*", help="replay only the samples whose names hold one of these")
     parser.add_argument("--inputs", type=Path, default=RAW, help="the folder of the inputs (default: samples/raw)")
+    parser.add_argument("--send", action="store_true", help="send the requests no answer was kept for (paid)")
     args = parser.parse_args()
+    if args.send and not KEY:
+        parser.error("--send needs ANTHROPIC_API_KEY (uv run --env-file .env ...)")
     label, wanted = args.label, args.names
     print(f"readablemusic from {Path(readablemusic.__file__).parent}", flush=True)
     raws = {p.stem: p for p in args.inputs.iterdir()}
@@ -141,9 +164,11 @@ def main() -> None:
         shutil.rmtree(dest, ignore_errors=True)
         dest.mkdir(parents=True)
         start = time.monotonic()
-        replay(saved, raws[stem], dest)
+        before = dict(SENT)
+        replay(saved, raws[stem], dest, args.send)
         failed = "FAILED" in (dest / "log.txt").read_text(encoding="utf-8")
-        print(f"{time.monotonic() - start:5.0f}s  {'FAILED' if failed else 'ok    '}  {folder.name}", flush=True)
+        sent = f"  sent {SENT['requests'] - before['requests']} (${SENT['cost'] - before['cost']:.2f})" if args.send else ""
+        print(f"{time.monotonic() - start:5.0f}s  {'FAILED' if failed else 'ok    '}  {folder.name}{sent}", flush=True)
 
 
 if __name__ == "__main__":

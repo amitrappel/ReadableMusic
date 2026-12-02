@@ -165,6 +165,18 @@ put the stressed syllables of the words on strong beats."""
 
 VERSE_PROMPT = PROMPT.replace("\nDraft:\n", f"\n{VERSES}\n\nDraft:\n")
 
+# On a scan, where Claude's reading replaces Audiveris's, it also gives the hairpins and the
+# ties of single notes of a chord (step 19, 2026-12-02); a notation program's PDF has both
+# from its drawing, and keeps the request its kept answers were given for.
+TIES = """- where only some notes of a chord are tied on, "~" goes after each of their pitches
+  instead of after the duration: "G4+B4~ 2" ties the B on, not the G.
+"""
+SCAN_FORMAT = FORMAT.replace("\nExample:", "\n" + TIES + "Example:")
+HAIRPINS = """And every hairpin, a wedge that opens (crescendo) or closes (diminuendo): the staff it
+belongs to, the measure and quarters where it starts, and those where it ends."""
+SCAN_PROMPT = PROMPT.replace(FORMAT, SCAN_FORMAT).replace(ALSO, ALSO + "\n" + HAIRPINS)
+SCAN_VERSE_PROMPT = SCAN_PROMPT.replace("\nDraft:\n", f"\n{VERSES}\n\nDraft:\n")
+
 LOOK = """In measure(s) {} the draft's notes do not add up to the time signature on some staff:
 a note is likely missed or misread there. Look closely at those measures."""
 
@@ -208,6 +220,14 @@ SCHEMA = {
     },
     "required": ["measures", "chords", "texts", "endings", "repeats"], "additionalProperties": False,
 }
+WEDGES = {"type": "array", "items": {
+    "type": "object",
+    "properties": {"kind": {"type": "string", "enum": ["crescendo", "diminuendo"]}, "staff": {"type": "integer"},
+                   "measure": {"type": "string"}, "quarters": {"type": "number"},
+                   "last": {"type": "string"}, "end": {"type": "number"}},
+    "required": ["kind", "staff", "measure", "quarters", "last", "end"], "additionalProperties": False}}
+SCAN_SCHEMA = {**SCHEMA, "properties": {**SCHEMA["properties"], "wedges": WEDGES},
+               "required": [*SCHEMA["required"], "wedges"]}
 
 
 # The systems on the page
@@ -907,6 +927,9 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
         notes = [ev for staves, voices in read.values() for ev in voices[s][0] if ev["pitches"]]
         duets.append(bool(notes) and sum(len(ev["pitches"]) > 1 for ev in notes) >= DUET_CHORDS * len(notes))
     rewritten, changed, syllables, words = set(), 0, 0, 0
+    # Where Claude gave the hairpins, its own take the place of Audiveris's.
+    hairpins = {moved[k][0] + j for numbers, answer in zip(numbered, marked) if answer and "wedges" in answer
+                for k in numbers.values() for j in range(moved[k][2])}
     open_words: list[dict[int, bool]] = [{} for _ in parts]  # per part, the lines that end in a word cut short
     for k in sorted(read):
         staves, voices = read[k]
@@ -930,7 +953,7 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
             # A note that sings a syllable of its own is not tied to the one before (Siyahamba, bar 7: the alto's D).
             tied_in = {v: set() if voice and voice[0]["lyrics"] else held for v, voice in enumerate(ours, 1)}
             syllables += replace(m, ours, tied_in, fifths[p][k], here, open_words[p],
-                            keep_words=only is not None)
+                            keep_words=only is not None, own_wedges=k in hairpins)
             rewritten.add((p, k))
     for p, part in enumerate(parts):
         measures = part.findall("measure")
@@ -979,6 +1002,8 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
             log(f"Measures whose notes do not add up: {', '.join(n for ns in numbers for n, m in ns.items() if m in doubtful)}")
         pages = load_sheets()
         client = claude.client(600.0)
+        prompt = (VERSE_PROMPT if verses else PROMPT) if printed else (SCAN_VERSE_PROMPT if verses else SCAN_PROMPT)
+        schema = SCHEMA if printed else SCAN_SCHEMA
         answers, again, spent, guess, left, doubted = [None] * len(systems), 0, 0.0, SYSTEM_COST, [], []
 
         def affordable() -> bool:
@@ -996,8 +1021,7 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
             image, written = level(page.crop(tuple(round(v * page.width / width) for v in box)), slope), draft(parts, systems[s])
             if printed:
                 written += "\n\n" + LOOK.format(", ".join(asked))
-            prompt = VERSE_PROMPT if verses else PROMPT
-            answer = ask(client, image, written, log, prompt=prompt)
+            answer = ask(client, image, written, log, prompt=prompt, schema=schema)
             if answer:
                 spent, guess = spent + answer["cost"], max(guess, answer["cost"])
                 if (key := off_key(answer, parts, asked)):
@@ -1017,7 +1041,7 @@ def read_again(mxl: Path, omr: Path, load_sheets: Callable[[], list[Image.Image]
                 break
             log(Step(f"Claude is checking system {s + 1} again", "Some of its measures do not add up to the time "
                      "signature, or its accidentals do not fit the key, so Claude reads it once more."))
-            second = ask(client, image, written, log, answers[s], wrong, VERSE_PROMPT if verses else PROMPT)
+            second = ask(client, image, written, log, answers[s], wrong, prompt, schema)
             again += 1
             if second:
                 spent += second["cost"]

@@ -137,7 +137,7 @@ def _kept(work: Path, inputs: list[Path]) -> Reading | None:
     path.unlink()
     if data["inputs"] != _uploaded(inputs):
         return None
-    return Reading(**{key: tuple(v) if key in ("notes", "problems", "labels") else v for key, v in data["reading"].items()})
+    return Reading(**{key: tuple(v) if key in ("notes", "problems", "labels", "later", "later_labels") else v for key, v in data["reading"].items()})
 
 
 def _problems(reading: Reading | None, why: str) -> list[str]:
@@ -345,6 +345,7 @@ def _assemble(book: Book, out_dir: Path) -> list[Path]:
                 mark_words(raw, book.rewritten)
                 if reading and not book.too_poor:  # else Claude named the staves of every system
                     stacked = name_staves(raw, reading.labels)
+                    stacked.update(name_staves(raw, reading.later_labels, hidden=True) if reading.later_labels else {})
         # Only the first score is known to start on the first page.
         places = measure_places(raw, book.interline) if n == 0 and book.every_page else []
         # Slurs and hairpins: Claude's on a scan it read whole, Audiveris's on a notation program's PDF.

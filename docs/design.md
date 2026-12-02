@@ -79,7 +79,10 @@ Decisions by the project owner:
    clefs, the key and time signatures, the credits and footnotes, whether the words are
    printed above the systems as lines of verse, and how legible the page is. Where it
    disagrees with the score, the notes are read again under what it saw (`reread.py`).
-   About 5 cents.
+   About 5 cents. Where a later system of the page shows staves the first hides (a solo
+   that enters later, voices over a piano's opening), the start of that system is asked
+   about in a request of its own, its clefs and labels, which go to those staves: about 2
+   cents, and only for such a page.
 8. **The check before paying more** (web app; `--check` on the command line). A scan or
    photo stops, with the reasons and the cost of going on, where its staff lines are under
    7 pixels apart (without Claude only, which reads pages of 4.4), where Audiveris's reading
@@ -87,7 +90,9 @@ Decisions by the project owner:
    the page poor. The user uploads a better image or reads it anyway.
 9. **Claude reads the systems of a scan** (with a key). Each system, cut from the page and
    turned level, goes to Claude with Audiveris's reading as text, one line per voice
-   (`reader.py`, about 7 cents a system); where that reading is too poor to be a draft,
+   (`reader.py`, about 7 cents a system), and Claude writes it out again with its hairpins,
+   which take the place of Audiveris's; a chord whose notes are not all tied writes "~"
+   after each tied pitch ("G4+B4~ 2"). Where that reading is too poor to be a draft,
    Claude reads the systems alone and names the staves of all systems at once
    (`fresh.py`, about 8 cents a system). Its answer is checked against Audiveris's before
    it replaces it: see "Claude's reading" below. A part Audiveris writes on two staves (a
@@ -139,10 +144,13 @@ harm: the score then stays as Audiveris read it.
   one: the system gets a second look too, and Claude's word then stands (`reader.off_key`).
 - Where Claude's notes and the draft's surely correspond and differ in pitch, neither is
   taken for right: Claude sees the staff of that measure enlarged and says which of two
-  readings it shows, A or B, not knowing which is its own (`disputes.py`). The same is asked
+  readings it shows, A or B, not knowing which is its own (`disputes.py`); where neither is,
+  it writes the notes it sees, which are taken where they are as many notes and differ from
+  both. The same is asked
   where a note with an accidental the key lacks ends a measure and the next begins on its
-  line or space without one: a tie may be missed. A note tied to one before it keeps that
-  note's alteration, and is never asked about, as its accidental is not printed.
+  line or space without one: a tie may be missed; where it is, a slur Claude read on the
+  same curve is dropped. A note tied to one before it keeps that note's alteration, and is
+  never asked about, as its accidental is not printed.
 - Two short measures, the last of a system and the first of the next, that are a bar
   together on every staff are one bar, which the break cuts in two; they are no mistake, and
   are joined (`reader.broken`, `mend`).
@@ -237,7 +245,9 @@ ElementTree or as text.
   the code now makes differently gets no answer, which shows. Older runs replay without
   Claude, from the `.mxl` as Claude left it. It does not run the check before paying more
   (step 8) nor Audiveris's second attempt without blank pages (step 4), which have unit
-  tests of their own.
+  tests of their own. With `--send` (and the key) it sends the requests the code now makes
+  differently, only those, and keeps their answers beside the others: a change to what is
+  asked costs what is new (2026-12-02).
 - `uv run --env-file .env python eval/later.py [--dry] [name ...]`: a later page of a sample
   (`samples/page-3/<sample> - page 3.pdf`) as the run of its first pages left the song, into
   `work/samples/<sample> - page 3, after pages 1-2/`: the earlier run tells whether the PDF
@@ -371,6 +381,11 @@ told in [history.md](history.md). The routine and checklist that apply them are 
   request that costs money.
 - **Prove a saving before counting on it** (round 17), with a run that sends nothing; and
   set beforehand the result that decides (2026-12-01).
+- **Ask for something new in a request of its own where it can be** (step 19). A change to a
+  request that is sent for every system has every system read again, and Claude reads
+  differently each run: the new readings of ten scans mended four known mistakes and made
+  about as many new ones in songs read right before. The clefs of a staff the first system
+  hides were asked apart, and nothing else changed.
 - **Keep what was paid for** (tidy-up, round 17). Answers are kept by their request, which
   makes later checks free; a test tool that emptied its folder once deleted $0.56 of them.
 - **Under a cap, read every case once before any twice** (round 11).

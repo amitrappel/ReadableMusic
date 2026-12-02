@@ -36,9 +36,10 @@ are skipped:
 - it counts each page's systems, staves and measures while Audiveris reads, and a page
   Audiveris read short is read again (about 2½ cents a page; `structure.py`);
 - it checks the first system's clefs, key and time and reads the credits (about 5 cents a
-  score; `vision.py`);
-- on scans it reads every system again, with Audiveris's reading as a draft, lyrics and
-  chord symbols included (about 7 cents a system; `reader.py`), or alone where Audiveris
+  score; `vision.py`), and the clefs of a later system that shows staves the first hides
+  (about 2 cents, only for such a page);
+- on scans it reads every system again, with Audiveris's reading as a draft, lyrics, chord
+  symbols and hairpins included (about 7 cents a system; `reader.py`), or alone where Audiveris
   read too little (about 8 cents a system; `fresh.py`);
 - where its reading of a system and Audiveris's have other notes, it looks at them enlarged
   (about 1 cent a place, nothing where they agree; `disputes.py`);

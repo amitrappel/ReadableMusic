@@ -110,7 +110,8 @@ After a round:
 - `uv run --env-file .env python -X utf8 eval/samples.py --inputs samples/pages-1-2 [name ...]`
   (asks Claude: paid)
 - `uv run python -X utf8 eval/replay.py LABEL --inputs samples/pages-1-2 [name ...]` (free;
-  set `ANTHROPIC_BASE_URL` to an unused local port and unset the key to be sure)
+  set `ANTHROPIC_BASE_URL` to an unused local port and unset the key to be sure); with
+  `--send` and `uv run --env-file .env`, it sends only the requests that changed (paid)
 - `uv run --env-file .env python -X utf8 eval/later.py [--dry] [name ...]` (a later page
   after the earlier ones)
 - `uvx ruff check --select F,E4,E7,E9 <files>`

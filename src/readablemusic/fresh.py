@@ -32,7 +32,7 @@ from .progress import Step
 from .reader import (
     ABOVE,
     ALSO,
-    FORMAT,
+    SCAN_FORMAT,
     MAX_ZOOM,
     STEMS,
     SYLLABLES,
@@ -55,7 +55,7 @@ for sharps, negative for flats, 0 for none) and the time signature printed at it
 ("3/4", or "" if none is printed there). Then every measure of the system in order,
 numbered from {{first}}, with the voices of each staff, the staves numbered from 1 at the top.
 
-{FORMAT}
+{SCAN_FORMAT}
 {STEMS} {SYLLABLES}
 
 {ALSO}

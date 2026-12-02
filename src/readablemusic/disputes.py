@@ -10,6 +10,7 @@ the page, one staff of one measure, and Claude is asked which of two readings it
 knowing which of them is its own. All the places of a song go in one request, about 15 cents.
 """
 
+import re
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ from PIL import Image
 from . import claude
 from .audiveris import INTERLINE, PICTURE, Staff, sheet_systems, sheets
 from .musicxml import key_alters, shown
-from .notation import DENOMINATOR, spelled, staff_step, sung, timed
+from .notation import DENOMINATOR, PITCH, spelled, staff_step, sung, tied_pitches, timed
 
 ZOOM = 3.0  # the cut-outs are enlarged at most this much
 BESIDE, ABOVE = 2, 5  # interlines of page kept at the sides of a measure, and above and below its staff
@@ -38,14 +39,17 @@ key signature, and an accidental printed before the note or earlier in its measu
 line or space; an accidental belongs to the head at its own height. For a tie, look for a curve
 from the head before the barline to the head after it, also where a thick repeat barline hides
 its middle; a tied note sounds as the note before it, its accidental included. Give in "seen"
-what you see there, in a few words (the line or space of each head, accidentals, a curve)."""
+what you see there, in a few words (the line or space of each head, accidentals, a curve).
+Where neither is right, give in "pitches" the notes you see at that place, in the form the
+readings are written in ("F4+A4"); otherwise give ""."""
 
 SCHEMA = {"type": "object", "properties": {"places": {"type": "array", "items": {
     "type": "object",
     "properties": {"place": {"type": "integer"}, "seen": {"type": "string"},
-                   "right": {"type": "string", "enum": ["A", "B", "neither"]}},
-    "required": ["place", "seen", "right"], "additionalProperties": False}}},
+                   "right": {"type": "string", "enum": ["A", "B", "neither"]}, "pitches": {"type": "string"}},
+    "required": ["place", "seen", "right", "pitches"], "additionalProperties": False}}},
     "required": ["places"], "additionalProperties": False}
+NOTES = re.compile(rf"{PITCH}(?:\+{PITCH})*")  # what Claude sees where neither reading is right
 
 
 @dataclass
@@ -190,12 +194,24 @@ def _ties(k: int, s: int, here: list[list[dict]], there: list[list[dict]], alter
     return out
 
 
-def settle(places: list[Place], right: list[str | None]) -> list[Place]:
-    """Give the places the other reading where that is the right one ("theirs"); return those."""
-    changed = [place for place, r in zip(places, right) if r == "theirs"]
+def settle(places: list[Place], right: list) -> list[Place]:
+    """Give the places the other reading where that is the right one ("theirs"), or the notes
+    Claude saw where neither is (a list of pitches); return those."""
+    changed = []
+    for place, r in zip(places, right):
+        if isinstance(r, list):  # neither reading: what Claude saw, note for note
+            place.theirs = r
+        elif r != "theirs":
+            continue
+        changed.append(place)
     for place in changed:
         if place.before is not None:
             place.before["tie"] = True
+            # A curve over the barline is a tie or a slur, not both (האדון הרופא, bars 1-2, the bass).
+            first = place.events[0]
+            if place.before["slurs"][0] and first["slurs"][1]:
+                place.before["slurs"] = (place.before["slurs"][0] - 1, place.before["slurs"][1])
+                first["slurs"] = (first["slurs"][0], first["slurs"][1] - 1)
         into = dict(zip(_ordered(set(place.ours) - set(place.theirs)), _ordered(set(place.theirs) - set(place.ours))))
         for ev in place.events:
             ev["pitches"] = [into.get(p, p) for p in ev["pitches"]]
@@ -219,8 +235,11 @@ def _cut(page: Image.Image, width: int, d: int, staff: Staff, left: int, right: 
 def _written(voices: list[list[dict]], numbers: dict[int, int]) -> str:
     """The voices in the notation of notation.py, with a place's number for its notes."""
     def event(ev: dict) -> str:
-        what = f"(place {numbers[id(ev)]})" if id(ev) in numbers else "+".join(ev["pitches"]) or ("s" if ev["hidden"] else "r")
-        return f"{what} {DENOMINATOR[ev['type']]}{'.' * ev['dots']}{'t' * ev['triplet']}{'~' * ev['tie']}"
+        tied = tied_pitches(ev)
+        every = bool(tied) and tied == set(ev["pitches"])
+        notes = "+".join(p + ("~" if p in tied and not every else "") for p in ev["pitches"])
+        what = f"(place {numbers[id(ev)]})" if id(ev) in numbers else notes or ("s" if ev["hidden"] else "r")
+        return f"{what} {DENOMINATOR[ev['type']]}{'.' * ev['dots']}{'t' * ev['triplet']}{'~' * every}"
     return "; ".join((f"voice {n}: " if len(voices) > 1 else "") + ", ".join(map(event, v)) for n, v in enumerate(voices, 1))
 
 
@@ -299,6 +318,22 @@ def _judge(client, images: list[tuple], places: list[Place], read: dict, bottoms
             n = answer["place"] - 1
             if n in asked and answer["right"] in ("A", "B"):
                 right[n] = "theirs" if (answer["right"] == "A") == bool(n % 2) else "ours"
+            elif n in asked and (seen := _seen(answer.get("pitches", ""), places[n])):
+                right[n] = seen
     if looked:
         log(f"Claude looked enlarged at {looked} of {len(places)} place(s) where two readings differ "
-            f"(${cost:.2f}): {right.count('theirs')} changed")
+            f"(${cost:.2f}): {sum(r == 'theirs' or isinstance(r, list) for r in right)} changed"
+            + (f", {sum(isinstance(r, list) for r in right)} of them to what it saw where neither was right"
+               if any(isinstance(r, list) for r in right) else ""))
+
+
+def _seen(text: str, place: Place) -> list[str] | None:
+    """The notes Claude saw where neither reading is right, where they can take the place of
+    its own: as many notes, at a place of pitches (not a tie), and other than both."""
+    text = text.replace(" ", "")
+    if place.before is not None or not NOTES.fullmatch(text):
+        return None
+    seen = text.split("+")
+    if len(set(seen)) != len(seen) or len(seen) != len(place.ours) or set(seen) in (set(place.ours), set(place.theirs)):
+        return None
+    return seen

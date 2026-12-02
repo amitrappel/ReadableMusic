@@ -275,3 +275,21 @@ def test_the_staves_have_the_names_claude_read_beside_them():
     assert names(("S. A.", "T.", "B."), "VJ", "Voice", "Voice") == (["A.", "T.", "B."], {"A.": "S."})
     assert names(("Mezzo soprano", "T1"), "x", "y") == (["Mezzo soprano", "T1"], {})
     assert names(("", "Guy"), "x", "y") == (["x", "y"], {}) and names(("Alto",), "x", "y") == (["x", "y"], {})
+
+
+def test_a_staff_the_first_system_hides_is_named_from_a_fuller_one():
+    # Imagine: the solo enters on the second system, labelled there.
+    from readablemusic.parts import name_staves
+
+    def part(name, hidden=False):
+        measure = m21.stream.Measure([m21.note.Note("C4", quarterLength=4)])
+        if hidden:
+            measure.insert(0, m21.layout.StaffLayout(hidden=True))
+        p = m21.stream.Part([measure])
+        p.partName = name
+        return p
+    score = m21.stream.Score([part("Voice", hidden=True), part("Voice"), part("Voice")])
+    name_staves(score, ("Soprano", "Bass"))  # the first system's labels, for the staves it shows
+    assert [p.partName for p in score.parts] == ["Voice", "Soprano", "Bass"]
+    name_staves(score, ("Solo", "S", "B"), hidden=True)
+    assert [p.partName for p in score.parts] == ["Solo", "Soprano", "Bass"]  # the shown staves keep theirs

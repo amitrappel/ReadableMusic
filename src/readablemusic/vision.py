@@ -59,6 +59,15 @@ Report what is printed there, not what convention would suggest:
   light, a steep angle, a fold or curl. Leave out what a better image would not change,
   such as handwriting."""
 
+# A staff the first system hides (a solo that enters later, voices over a piano's opening) has
+# its clef read where it first shows on the page, in a request of its own (step 19): the
+# first page's request, and its kept answers, stay as they are.
+STAVES_PROMPT = """The image shows, enlarged, the start of one system of an a cappella choir score: the
+labels and clefs of its staves. For each staff, top to bottom: the part label printed at its
+left ("" if none), and its clef. "treble-8" is a treble clef with a small 8 below it; a treble
+clef without the 8 is "treble", even for a tenor part. Use "other" for any other clef or
+none."""
+
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -78,6 +87,8 @@ SCHEMA = {
     "required": ["staves", "fifths", "time", *CREDIT_KINDS, "notes", "verses", "legibility", "problems"],
     "additionalProperties": False,
 }
+STAVES_SCHEMA = {"type": "object", "properties": {"staves": SCHEMA["properties"]["staves"]},
+                 "required": ["staves"], "additionalProperties": False}
 
 
 @dataclass
@@ -91,6 +102,8 @@ class Reading:
     problems: tuple[str, ...] = ()  # what in the image makes it hard to read
     verses: bool = False  # the words are printed above the systems as lines of verse
     labels: tuple[str, ...] = ()  # printed beside the first system's staves, top to bottom ("" if none)
+    later: tuple[str, ...] = ()  # the clefs of the page's first system with more staves, where there is one
+    later_labels: tuple[str, ...] = ()  # and its labels
 
     def items(self, page: int) -> list[Item]:
         # An editor is no arranger, and what the page says of them is printed as it is.
@@ -99,14 +112,21 @@ class Reading:
             [Item("note", text, page, (0, 0, 0, 0), 0) for text in self.notes]
 
 
-def system_start(xml: str) -> tuple[int, tuple[int, int, int, int]] | None:
+def fuller(xml: str) -> int | None:
+    """The first system of an Audiveris sheet with more staves than its first, if any."""
+    counts = [len(system.staves) for system in sheet_systems(xml)]
+    return next((n for n, count in enumerate(counts) if counts and count > counts[0]), None)
+
+
+def system_start(xml: str, index: int = 0) -> tuple[int, tuple[int, int, int, int]] | None:
     """(picture width, box from the page's left edge to just after the clefs, keys and times
-    of the first system) in the pixels of an Audiveris sheet, or None without a system."""
+    of a system, the first by default) in the pixels of an Audiveris sheet, or None without
+    one."""
     picture, interline, systems = PICTURE.search(xml), INTERLINE.search(xml), sheet_systems(xml)
-    if not picture or not interline or not systems:
+    if not picture or not interline or len(systems) <= index:
         return None
     width, height, d = int(picture.group(1)), int(picture.group(2)), int(interline.group(1))
-    staves = systems[0].staves
+    staves = systems[index].staves
     ys = [y for staff in staves for y in staff.ys]
     lefts = [staff.left for staff in staves]
     if not ys or not lefts:
@@ -142,14 +162,35 @@ def ask(page: Image.Image, omr: Path, log=print) -> Reading | None:
             log(f"Claude did not read the page ({stop})")
             return None
         log(f"Claude read the first page (${cost:.3f})")
+        later, later_labels = _later_staves(page, omr, log)
         return Reading([s["clef"] for s in got["staves"]], got["fifths"], got["time"],
                        {kind: got[kind].strip() for kind in CREDIT_KINDS if got[kind].strip()},
                        tuple(" ".join(n.split()) for n in got["notes"] if n.strip()),
                        got["legibility"], tuple(p.strip() for p in got["problems"] if p.strip()), got["verses"],
-                       tuple(s["label"].strip() for s in got["staves"]))
+                       tuple(s["label"].strip() for s in got["staves"]), later, later_labels)
     except Exception as e:  # the score is complete without this step
         log(f"Could not ask Claude about the first page: {e}")
         return None
+
+
+def _later_staves(page: Image.Image, omr: Path, log) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The clefs and labels of the first page's first system with more staves than its first
+    (Somethin' Stupid: two voices under a piano's opening); none where there is none."""
+    try:
+        xml = sheet(omr, 1)
+        if (index := fuller(xml)) is None or not (start := system_start(xml, index)):
+            return (), ()
+        width, box = start
+        crop = page.crop(tuple(round(v * page.width / width) for v in box))
+        got, cost, stop = claude.answer(claude.client(180.0), [{"role": "user", "content": [
+            claude.image_block(crop), {"type": "text", "text": STAVES_PROMPT}]}], STAVES_SCHEMA, 4000, what="later staves")
+        if got is None:
+            return (), ()
+        log(f"Claude read the clefs of system {index + 1}, which shows staves the first hides (${cost:.3f})")
+        return tuple(s["clef"] for s in got["staves"]), tuple(s["label"].strip() for s in got["staves"])
+    except Exception as e:  # the first system's clefs still stand
+        log(f"Could not ask Claude about the staves of a later system: {e}")
+        return (), ()
 
 
 def _clef_name(clef: ET.Element) -> str:
@@ -157,12 +198,13 @@ def _clef_name(clef: ET.Element) -> str:
     return next((name for name, c in CLEFS.items() if c == sign), "other")
 
 
-def system_clefs(root: ET.Element, seen: list[str]) -> dict[str, str]:
-    """For a scan, whose staves keep their clefs: part id -> the clef seen on the first
-    system's staff that the part is, by its place among the staves shown, in every system
-    where it is shown; for the parts read in any other clef. Audiveris misreads the 8 under
-    a tenor's clef differently from system to system (האדון הרופא: two C clefs, an 8 above),
-    and starts a part of its own where it misreads a staff's name."""
+def system_clefs(root: ET.Element, *seen: list[str]) -> dict[str, str]:
+    """For a scan, whose staves keep their clefs: part id -> the clef seen on a system's staff
+    that the part is, by its place among the staves shown, in every system that shows as many
+    staves; for the parts read in any other clef. seen: the clefs of the first system, and of
+    the first with more staves, where Claude read one. Audiveris misreads the 8 under a
+    tenor's clef differently from system to system (האדון הרופא: two C clefs, an 8 above), and
+    starts a part of its own where it misreads a staff's name."""
     parts = root.findall("part")
     if several_staves(root):
         return {}
@@ -170,8 +212,8 @@ def system_clefs(root: ET.Element, seen: list[str]) -> dict[str, str]:
     found: dict[str, set[str]] = {}
     for measures in systems_of(root):
         here = [p for p, s in zip(parts, printed) if s[measures[0]]]
-        if len(here) == len(seen):
-            for part, clef in zip(here, seen):
+        if (clefs := next((c for c in seen if len(c) == len(here)), None)) is not None:
+            for part, clef in zip(here, clefs):
                 found.setdefault(part.get("id"), set()).add(clef)
     out = {}
     for part in parts:
@@ -194,13 +236,15 @@ def corrections(xml: str, reading: Reading, scan: bool = False) -> tuple[dict[st
         found = first.findall("attributes/clef") if first is not None else []
         staves += [(None if several_staves(part) else part.get("id"), _clef_name(c)) for c in found] \
             or [(part.get("id"), "treble")]
-    seen = reading.clefs
-    if len(seen) != len(staves):
-        seen = [c for c in seen if c != "other"]  # percussion staves, which are dropped
-    clefs = {} if len(seen) != len(staves) else \
-        {part: clef for (part, ours), clef in zip(staves, seen) if part and clef in CLEFS and clef != ours}
+    # The first system's clefs, or the first with more staves where the first hides some.
+    seen = next((s for clefs in (reading.clefs, reading.later)
+                 for s in (list(clefs), [c for c in clefs if c != "other"])  # percussion staves are dropped
+                 if len(s) == len(staves)), [])
+    clefs = {part: clef for (part, ours), clef in zip(staves, seen) if part and clef in CLEFS and clef != ours}
     if scan:
-        clefs = system_clefs(root, reading.clefs) or system_clefs(root, [c for c in reading.clefs if c != "other"])
+        later = [list(reading.later)] if reading.later else []
+        clefs = system_clefs(root, list(reading.clefs), *later) or \
+            system_clefs(root, *([c for c in s if c != "other"] for s in [reading.clefs, *later]))
     keys = [int(k.findtext("fifths")) for k in root.iter("key") if k.findtext("fifths")]
     times = [f"{t.findtext('beats')}/{t.findtext('beat-type')}" for t in root.iter("time")]
     fifths = reading.fifths if (reading.fifths != (keys[0] if keys else 0) and len(set(keys)) <= 1

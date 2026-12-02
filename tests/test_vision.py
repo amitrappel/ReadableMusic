@@ -129,3 +129,26 @@ def test_an_editor_is_not_named_as_the_arranger():
     assert kinds("Edited by Harry Boulton") == [("creator", "Edited by Harry Boulton")]
     assert kinds("Deke Sharon") == [("arranger", "Deke Sharon")]
     assert kinds("Eddie Arr") == [("arranger", "Eddie Arr")]
+
+
+def test_staves_the_first_system_hides_take_the_clefs_of_a_fuller_one():
+    # Somethin' Stupid: two voices in octave treble, which Audiveris reads as treble, join a
+    # piano that opens alone; Claude reads the clefs of the first system with all four.
+    xml = score(TREBLE, TREBLE, TREBLE, BASS, key=0)
+    first = Reading(["treble", "bass"], 0, "4/4", {})
+    assert corrections(xml, first)[0] == {}  # two clefs for four staves
+    fuller = Reading(["treble", "bass"], 0, "4/4", {}, later=("treble-8", "treble-8", "treble", "bass"))
+    assert corrections(xml, fuller)[0] == {"P1": "treble-8", "P2": "treble-8"}
+
+
+def test_a_fuller_system_is_found_on_the_sheet():
+    from readablemusic.vision import fuller
+    lines = "".join(f'<line><point x="100" y="{y}"/><point x="900" y="{y}"/></line>' for y in (200, 220, 240, 260, 280))
+    staff = f'<staff id="1" left="100" right="900"><lines>{lines}</lines></staff>'
+
+    def system(n):
+        return '<system id="1"><stack id="1" left="100" right="900"/>' + "".join(
+            f'<part id="{k}">{staff}</part>' for k in range(n)) + "</system>"
+    sheet = '<picture width="1000" height="1400"/><interline main="20"/>'
+    assert fuller(sheet + system(2) + system(4) + system(4)) == 1
+    assert fuller(sheet + system(4) + system(4)) is None

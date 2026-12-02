@@ -1615,3 +1615,42 @@ text that repeats a credit is a running title, as on a later page of a whole run
 "Michtav le-achi" was printed over bar 13). Then nothing was left to send, and the twelve
 pages are as above. The round cost $5.35: $3.93 for
 the pages run alone and האדון הרופא's pages 1-3, $0.81 and $0.61 after pages 1-2.
+
+## Step 19: what waited for a change to Claude's requests (2026-12-02)
+
+Four things, done together because a change to the request for a system has every scan read
+again:
+
+- **Hairpins on scans:** the request for a scanned system asks for them, as the reading
+  without a draft did; they take the place of Audiveris's in the measures Claude rewrites.
+- **Ties note by note:** "G4+B4~ 2" ties the B and not the G, in Claude's reading, in the
+  draft written for it and in the request about disputed notes.
+- **"Neither":** where both readings of a place are wrong, Claude writes the notes it sees,
+  taken where they are as many notes and differ from both.
+- **Staves the first system hides:** where a later system of the first page has more staves,
+  a request of its own asks for that system's clefs and labels (Somethin' Stupid, Imagine).
+
+A notation program's PDF keeps its request, so its kept answers stayed good. The replay,
+run without sending, showed what had to be sent: every system of the ten scans read with a
+draft, and the drafts of two PDFs whose piano chords are now tied note by note (Irish
+Blessing, Somethin' Stupid). `eval/replay.py --send` sent those only: 70 requests, $5.63
+(estimate $5.50).
+
+Against the outputs before, every change listed:
+
+| Song | Changed |
+|---|---|
+| האדון הרופא | hairpins in bars 11 (bass) and 34–35, as printed; bar 28 E for E flat (also in the pages 1-3 run of the old request); a slur on the bass's tie in bars 1–4, now dropped; "sha ru" without its hyphen |
+| Siyahamba | bars 5–6 the bass's G tied and the tenor's B not, as printed; bar 2 the bass's A for C |
+| Somethin' Stupid | both voices in octave treble, an octave lower, as printed; still named Mezzo-soprano and Soprano |
+| אתה הצבת | "Kanon" read; "re-" with a hyphen the page does not print |
+| Ave verum corpus | "ra-tum", "for-" hyphenated (bar 17) |
+| All My Loving | bar 10, the second tenor's A for A sharp, and "Close" without a hyphen, as printed |
+| Imagine | bar 4, the tenor's B for C four times (the draft has B too); the disputes mended the same in another bar |
+| Poor Wayfaring Stranger | bars 2 and 4 nearer the page (a unison D, the alto's D), bar 3's words a note early |
+| Agni Parthene | the same notes; the syllables of the verses, Claude's guess, on other notes |
+| All Star, נערה במשקפים, Irish Blessing | readings of other notes, not compared note by note (All Star and the handwriting are known to vary; Irish Blessing bar 4: the words on the other voice) |
+
+The rest of the 22 did not change. Claude gave no "neither" with notes in these songs. The
+four new mistakes in songs read right before are of the kind open-issues.md lists: notes both
+readers have wrong, or only Claude has. 8 unit tests more (200).

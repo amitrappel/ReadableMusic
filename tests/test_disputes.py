@@ -86,6 +86,28 @@ def test_the_other_reading_takes_only_the_notes_that_differ():
     assert [v[0]["pitches"] for v in read[1][1][1]] == [["C5", "Eb5"], ["G4"]]
 
 
+def test_a_curve_found_to_be_a_tie_is_no_slur_too():
+    # האדון הרופא, bars 1-2: Claude read a slur from C to C flat, and the flat's tie was missed.
+    read = reading(m1s1=["C4 2, Cb4 2("], m2s1=["C4 2), C4 2"])
+    (tie,) = find(read, {}, FLATS, {2})
+    settle([tie], ["theirs"])
+    before, after = read[1][1][1][0][-1], read[2][1][1][0][0]
+    assert before["tie"] and before["slurs"] == (0, 0) and after["slurs"] == (0, 0)
+
+
+def test_where_neither_reading_is_right_claude_writes_what_it_sees():
+    # All Star, bar 4: both readings of a note wrong.
+    read = reading(m1s1=["C5 2, Eb5 2"])
+    places = find(read, draft(m1s1=["D5 2, F5 2"]), FLATS, {1})
+    first = places[0]
+    assert (first.ours, first.theirs) == (["C5"], ["D5"])
+    assert disputes._seen("Bb4", first) == ["Bb4"]
+    # Not one reading over again, nor another number of notes, nor what is no pitch.
+    assert [disputes._seen(text, first) for text in ("C5", "D5", "Bb4+D5", "H5", "")] == [None] * 5
+    assert settle(places, [["Bb4"], None]) == [first] and first.theirs == ["Bb4"]
+    assert [ev["pitches"] for ev in read[1][1][1][0]] == [["Bb4"], ["Eb5"]]
+
+
 def test_claude_is_asked_about_cut_outs_without_knowing_its_own_reading(tmp_path, monkeypatch):
     lines = "".join(f'<line><point x="100" y="{y}"/><point x="900" y="{y}"/></line>' for y in (200, 220, 240, 260, 280))
     staff = f'<staff id="1" left="100" right="900"><lines>{lines}</lines></staff>'

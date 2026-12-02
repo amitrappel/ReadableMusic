@@ -361,16 +361,21 @@ def _keeps_role(part: m21.stream.Part) -> bool:
     return role in ROLES
 
 
-def name_staves(score: m21.stream.Score, labels: list[str] | tuple[str, ...]) -> dict[str, str]:
+def name_staves(score: m21.stream.Score, labels: list[str] | tuple[str, ...], hidden: bool = False) -> dict[str, str]:
     """Give the staves of the first system the names that Claude read beside them, where they
     name a voice or a role; of two names beside one staff ("Tenor Lead", "S. A.") the lower,
-    and return those, the upper by the lower, for standardize_names."""
+    and return those, the upper by the lower, for standardize_names. With hidden, labels are
+    those of a later system that shows every part, and only the parts the first hides are
+    named (Imagine: the solo)."""
     parts = list(score.parts)
-    shown = [p for p in parts if not _is_hidden(p.getElementsByClass(m21.stream.Measure).first())]
+    first = {id(p) for p in parts if _is_hidden(p.getElementsByClass(m21.stream.Measure).first())}
+    shown = parts if hidden else [p for p in parts if id(p) not in first]
     if len(shown) != len(labels):
         return {}
     stacked = {}
     for part, label in zip(shown, labels):
+        if hidden and id(part) not in first:
+            continue
         def names(text: str) -> bool:
             return voice_type(text) is not None or _key(text) in ROLES
         pair = [w for w in re.split(r"[\s,/&]+", label) if w.strip(".")]

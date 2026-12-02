@@ -186,3 +186,20 @@ def test_the_words_before_a_metronome_mark_are_words():
         kinds = direction(text, above=True).findall("direction-type")
         assert [[c.tag for c in kind] for kind in kinds] == [["words"], ["metronome"]]
         assert (kinds[0].findtext("words"), kinds[1].findtext("metronome/per-minute")) == ("Fast four", "180")
+
+
+def test_a_chord_ties_note_by_note():
+    # Siyahamba, bars 5-6: of a chord, only the tenor's B is tied on.
+    from readablemusic.notation import replace, tied_pitches
+    event = parse_voice("G4+B4~ 2, G4+B4 2", 24)[0]
+    assert event["pitches"] == ["G4", "B4"] and tied_pitches(event) == {"B4"}
+    assert tied_pitches(parse_voice("G4+B4 2~", 24)[0]) == {"G4", "B4"}
+    measure = ET.fromstring("<measure number='1'><attributes><divisions>24</divisions></attributes></measure>")
+    replace(measure, [parse_voice("G4+B4~ 2, G4+B4 2", 24)], {}, 0)
+    assert [(n.findtext("pitch/step"), [t.get("type") for t in n.findall("tie")]) for n in measure.iter("note")] == [
+        ("G", []), ("B", ["start"]), ("G", []), ("B", ["stop"])]
+    # The draft writes it back the same way; a chord tied as a whole keeps one mark.
+    assert voices_of(measure, 24) == {"1": ["G4+B4~ 2", "G4+B4 2"]}
+    measure = ET.fromstring("<measure number='1'><attributes><divisions>24</divisions></attributes></measure>")
+    replace(measure, [parse_voice("G4+B4 2~, G4+B4 2", 24)], {}, 0)
+    assert voices_of(measure, 24) == {"1": ["G4+B4 2~", "G4+B4 2"]}

@@ -5,21 +5,25 @@ Rechecked on 2026-12-02 (round 17): the items of rounds 13 to 17 against the cur
 outputs; older ones carry the round they were last seen in, and are rechecked when their
 song is next in hand. Fixed items are removed; [history.md](history.md) keeps their story.
 
-## Waiting for the next change to Claude's requests
+## After step 19 (2026-12-02)
 
-A change to what is asked of Claude makes the kept answers of every scan useless for the
-replay, and running the six scans read with a draft again costs about $4 (pages 1-2), so
-these wait to be done together (step 19, put off 2026-12-01):
+Step 19 asked Claude for hairpins and for ties note by note on scans, had it write what it
+sees where neither reading is right, and reads the clefs of staves the first system hides.
+Left over:
 
-- **Hairpins are not asked for with a draft** (האדון הרופא, bars 11 and 34; falls, bar 17,
-  are missing too).
-- **Ties of some notes of a chord** (Siyahamba, bars 5–6: the tenor's B): the notation ties an
-  event as a whole; only a note with a syllable of its own is known not to be tied.
-- **Where both readings of a place are wrong** Claude says "neither" and has nowhere to write
-  what it sees (All Star, bar 4).
-- **Clefs of a staff that the first system does not show** are never checked: Somethin'
-  Stupid's two voices are an octave high (pages 1-2 and 3), Audiveris reading their octave
-  treble clefs as treble, and the first system shows only the piano.
+- **Somethin' Stupid's voices** are in octave treble now, but named Mezzo-soprano and
+  Soprano: on a notation program's PDF the first page's clefs are applied after the parts
+  are named from their range.
+- **"Neither" with what Claude sees** was not yet given on a real page (no such answer in
+  the ten scans read again).
+- **Falls** (האדון הרופא, bar 17) are not asked for.
+- **New readings, new mistakes:** the ten scans read again have mistakes the readings before
+  did not, where both readers agree or only Claude has the note: האדון הרופא bar 28 (E for
+  E flat, also in the pages 1-3 run), Siyahamba bar 2 (the bass's A for C), Imagine bar 4
+  (the tenor's B for C, four times), Poor Wayfaring Stranger bar 3 (the words a note early,
+  an alto note); hyphens: האדון הרופא bar 11 "sha ru", אתה הצבת bar 24 "re-". They mended
+  as many (All My Loving bar 10's A sharp and bar 1's "Close-", Ave verum corpus bar 17's
+  "ra-tum", אתה הצבת's "Kanon", Poor Wayfaring Stranger bars 2 and 4).
 
 ## Recognition (Audiveris)
 
@@ -101,8 +105,8 @@ these wait to be done together (step 19, put off 2026-12-01):
 ## Scans, photos and handwriting (Claude)
 
 - **Notes both readers have wrong, or only Claude has,** are not looked at again: where the
-  draft has no note to set against Claude's (All My Loving, bar 10: the second tenor's A
-  sharp; page 3, bars 2 and 8), or its rhythm has left Claude's. Ties over a system break
+  draft has no note to set against Claude's (All My Loving, page 3, bars 2 and 8), or has the
+  same wrong one (Imagine, bar 4), or its rhythm has left Claude's. Ties over a system break
   are not looked at either.
 - **A measure Claude writes that the draft lacks** goes after the measure before it
   (`reader.join_extra`), but is still left out, with a line in the log, where it or the
@@ -123,8 +127,8 @@ these wait to be done together (step 19, put off 2026-12-01):
   name, in small cursive, is missed or misread.
 - **Marks between two systems** can go to the system above: אתה הצבת's bar 8 has the
   fermata of the "(Finis 𝄐)" printed under it, which belongs to bar 12 (Audiveris does
-  the same, so comparing the two does not find it); "Kanon" above the first staff is
-  missing; a slur that goes on over a system break ends at it (round 16).
+  the same, so comparing the two does not find it); a slur that goes on over a system break
+  ends at it (round 16).
 - **Verses printed above the systems** (round 9): Claude reads one system at a time, so a
   line that starts on a pickup at the end of the system above starts a note late; the
   syllables are its guess, and the same tune in two systems can have them on other notes
@@ -135,10 +139,8 @@ these wait to be done together (step 19, put off 2026-12-01):
   (Imagine: the solo is "Mezzo-soprano").
 - **All Star** (6 pixels, 16 colors): all bars, rhythms and nearly all words, but wrong
   pitches in many bars, not counted (round 15).
-- **Hyphens and words:** a hyphen missed in a word the song has too seldom stays missed
-  (Ave verum corpus, bar 17: "ra tum"); All My Loving, bar 1: a hyphen after "Close".
-- **Hairpins are placed below the staff** (האדון הרופא): music21 reads Audiveris's
-  `placement="above"` on a wedge as below (rechecked round 17).
+- **Hairpins are placed below the staff** (האדון הרופא), Audiveris's and Claude's alike
+  (rechecked after step 19).
 - **Refusals:** a refused request leaves that step's reading to Audiveris. The API offers
   server-side fallbacks to another model, which are not turned on. Claude Opus 5.5's effort
   defaults to `medium`, which the code leaves as it is.

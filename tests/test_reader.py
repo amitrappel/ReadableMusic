@@ -255,7 +255,7 @@ def test_a_measure_cut_in_two_by_a_system_break_is_one(tmp_path, monkeypatch):
     words = [{"measure": "3", "quarters": 1, "staff": 1, "above": True, "text": "rit."}]
     asked = []
 
-    def ask(client, image, text, log, before=None, wrong=(), prompt=reader.PROMPT):
+    def ask(client, image, text, log, before=None, wrong=(), prompt=reader.PROMPT, schema=None):
         asked.append(bool(before))
         return {**(answer_of((1, "G4 1"), (2, "A4 4 [a], B4 4~ [b]")) if text.startswith("Measure 1:") else
                    answer_of((3, "B4 4, C5 4 [c]"), (4, "D5 1"), (5, "E5 1"), texts=words)), "cost": 0.05}
@@ -484,7 +484,7 @@ def test_on_a_notation_pdf_claude_reads_the_worst_systems_first_up_to_the_cap(tm
         monkeypatch.setattr(reader, "page_systems", lambda omr, verses=False: [(0, 100, (0, 0, 100, 100), 0.0)] * 3)
         asked, logged = [], []
 
-        def ask(client, image, text, log, before=None, wrong=(), prompt=reader.PROMPT):
+        def ask(client, image, text, log, before=None, wrong=(), prompt=reader.PROMPT, schema=None):
             asked.append(text.split(":")[0] + (" again" if before else ""))
             if text.startswith("Measure 2:"):
                 return {**answer_of((2, "D5 1")), "cost": cost}
@@ -520,7 +520,7 @@ def test_the_second_look_is_at_the_key_too(tmp_path, monkeypatch):
     def run(second):
         looks, logged = [], []
 
-        def ask(client, image, text, log, before=None, wrong=(), prompt=reader.PROMPT):
+        def ask(client, image, text, log, before=None, wrong=(), prompt=reader.PROMPT, schema=None):
             looks.append(list(wrong))
             return {**answer_of((1, second if before else "A#4 4, A#4 4, A#4 4, A#4 4")), "cost": 0.05}
         monkeypatch.setattr(reader, "ask", ask)
@@ -577,3 +577,35 @@ def test_a_request_that_fails_loses_its_own_system_only(tmp_path, monkeypatch):
     assert "Claude did not read the system: Connection error." in logged
     assert rewritten == {(0, 1)}
     assert [voices_of(m, 24)["1"] for m in root.iter("measure")] == [["G4 1"], ["D5 1"], ["G4 2"], ["G4 2"], ["G4 1"]]
+
+
+def test_on_a_scan_claudes_hairpins_take_the_place_of_audiveriss():
+    # האדון הרופא, bars 11 and 34: asked of a scan since step 19.
+    wedge = "<direction><direction-type><wedge type='crescendo' number='1'/></direction-type></direction>"
+
+    def parts():
+        return [ET.fromstring("<part id='P1'>" + "".join(
+            f"<measure number='{k}'><attributes><divisions>24</divisions></attributes>{wedge if k == 0 else ''}"
+            f"{note('G4', 'whole', 96)}</measure>" for k in range(2)) + "</part>")]
+
+    def kinds(part):
+        return [[w.get("type") for w in m.iter("wedge")] for m in part.findall("measure")]
+    voice = [{"staff": 1, "voices": ["G4 2, A4 2"]}]
+    answer = {"measures": [{"number": "0", "staves": voice}, {"number": "1", "staves": voice}],
+              "chords": [], "texts": [], "endings": [], "repeats": []}
+    hairpin = {"kind": "diminuendo", "staff": 1, "measure": "1", "quarters": 0, "last": "1", "end": 2}
+    scan = parts()
+    apply(scan, [[0, 1]], [{**answer, "wedges": [hairpin]}], log=lambda m: None)
+    assert kinds(scan[0]) == [[], ["diminuendo", "stop"]]
+    # An answer that was not asked for hairpins leaves Audiveris's.
+    kept = parts()
+    apply(kept, [[0, 1]], [answer], log=lambda m: None)
+    assert kinds(kept[0]) == [["crescendo"], []]
+
+
+def test_a_scan_is_asked_for_hairpins_and_ties_note_by_note_and_a_notation_pdf_as_before():
+    from readablemusic import reader
+    assert reader.HAIRPINS in reader.SCAN_PROMPT and reader.TIES in reader.SCAN_PROMPT
+    assert reader.HAIRPINS not in reader.PROMPT and reader.TIES not in reader.PROMPT
+    assert "wedges" in reader.SCAN_SCHEMA["required"] and "wedges" not in reader.SCHEMA["properties"]
+    assert reader.VERSES in reader.SCAN_VERSE_PROMPT and reader.HAIRPINS in reader.SCAN_VERSE_PROMPT

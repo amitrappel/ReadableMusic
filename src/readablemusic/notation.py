@@ -30,7 +30,7 @@ DIVISIONS = 24  # per quarter at least, so that triplets of 32nds fit
 TYPES = {1: "whole", 2: "half", 4: "quarter", 8: "eighth", 16: "16th", 32: "32nd"}
 DENOMINATOR = {name: den for den, name in TYPES.items()}
 PITCH = r"[A-G](?:##|#|bb|b)?\d"
-EVENT = re.compile(rf"(r|s|{PITCH}(?:\+{PITCH})*) (16|32|1|2|4|8)([.t~^()]*)(?: ?\[([^\]]*)\])?")
+EVENT = re.compile(rf"(r|s|{PITCH}~?(?:\+{PITCH}~?)*) (16|32|1|2|4|8)([.t~^()]*)(?: ?\[([^\]]*)\])?")
 SEPARATOR = re.compile(r"\s*(?:,\s*|$)")
 SPELLED = re.compile(r"([A-G])(##|#|bb|b)?(\d)")  # a pitch as the draft writes it: step, sign, octave
 ALTER = {"": 0, "#": 1, "##": 2, "b": -1, "bb": -2}
@@ -74,7 +74,7 @@ def _length(note: ET.Element, divisions: int) -> str:
     modification = note.find("time-modification")
     if modification is not None and (modification.findtext("actual-notes"), modification.findtext("normal-notes")) == ("3", "2"):
         text += "t"
-    return text + ("~" if any(t.get("type") == "start" for t in note.findall("tie")) else "")
+    return text + ("~" if _tied(note) else "")
 
 
 def spaces(duration: int, divisions: int) -> list[str]:
@@ -99,6 +99,7 @@ def _syllables(note: ET.Element) -> str:
 def voices_of(measure: ET.Element, divisions: int, syllables: bool = False) -> dict[str, list[str]]:
     """Voice -> events of a one-staff measure; a forward belongs to the voice after it."""
     voices: dict[str, list[str]] = {}
+    chords: dict[str, list[list[tuple[str, bool]]]] = {}  # each event's notes and their ties
     pending = 0
     for el in measure:
         if el.tag == "forward":
@@ -107,14 +108,35 @@ def voices_of(measure: ET.Element, divisions: int, syllables: bool = False) -> d
             continue
         v = el.findtext("voice") or "1"
         if el.find("chord") is not None and voices.get(v) and el.find("rest") is None:
-            voices[v][-1] = voices[v][-1].replace(" ", f"+{_pitch(el)} ", 1)
+            chords[v][-1].append((_pitch(el), _tied(el)))
             continue
         if pending:
             voices.setdefault(v, []).extend(spaces(pending, divisions))
+            chords.setdefault(v, []).extend([[]] * len(spaces(pending, divisions)))
             pending = 0
         what = ("s" if el.get("print-object") == "no" else "r") if el.find("rest") is not None else _pitch(el)
         voices.setdefault(v, []).append(f"{what} {_length(el, divisions)}" + (_syllables(el) if syllables else ""))
+        chords.setdefault(v, []).append([] if el.find("rest") is not None else [(what, _tied(el))])
+    for v, events in voices.items():
+        for k, notes in enumerate(chords[v]):
+            if len(notes) > 1:
+                events[k] = _chord(events[k], notes)
     return voices
+
+
+def _tied(note: ET.Element) -> bool:
+    return any(t.get("type") == "start" for t in note.findall("tie"))
+
+
+def _chord(event: str, notes: list[tuple[str, bool]]) -> str:
+    """An event of the draft with all the notes of its chord: tied as a whole where all its
+    notes are tied, or note by note ("G4~+B4 2") where only some are."""
+    what, rest = event.split(" ", 1)
+    length, words = (rest.split(" ", 1) + [""])[:2] if " " in rest else (rest, "")
+    length = length.replace("~", "")
+    every = all(t for _, t in notes)
+    pitches = "+".join(p + ("~" if t and not every else "") for p, t in notes)
+    return f"{pitches} {length}{'~' if every else ''}" + (f" {words}" if words else "")
 
 
 def draft(parts: list[ET.Element], measures: list[int]) -> str:
@@ -144,11 +166,24 @@ def parse_event(text: str, divisions: int) -> dict:
     if duration.denominator != 1:
         raise ValueError(f"{text!r} does not fit {divisions} divisions")
     rest = what in ("r", "s")
-    return {"rest": rest, "hidden": what == "s", "pitches": [] if rest else what.split("+"),
-            "type": TYPES[int(den)], "dots": dots, "triplet": triplet, "tie": "~" in marks,
+    notes = [] if rest else what.split("+")
+    pitches = [n.rstrip("~") for n in notes]
+    some = {n.rstrip("~") for n in notes if n.endswith("~")}  # a tie of one note of a chord
+    return {"rest": rest, "hidden": what == "s", "pitches": pitches,
+            "type": TYPES[int(den)], "dots": dots, "triplet": triplet, "tie": "~" in marks or bool(some),
+            "tied": None if "~" in marks or not some else some,
             "fermata": "^" in marks, "slurs": (marks.count("("), marks.count(")")),
             "duration": int(duration), "nominal": nominal,
             "lyrics": {} if rest else {n: s.strip() for n, s in enumerate((words or "").split("|"), 1) if s.strip()}}
+
+
+def tied_pitches(ev: dict) -> set[str]:
+    """The pitches of an event that are tied to the next: all of them where the event is
+    tied as a whole, or those tied note by note."""
+    if not ev["tie"]:
+        return set()
+    some = ev.get("tied")
+    return set(ev["pitches"]) if some is None else set(some) & set(ev["pitches"])
 
 
 def staff_step(pitch: str) -> int:
@@ -264,7 +299,7 @@ def _printed(voices: list[list[dict]], tied_in: dict[int, set], fifths: int) -> 
         t, tied = 0, tied_in.get(v, set())
         for k, ev in enumerate(events):
             notes += [(t, v, k, p, p in tied) for p in ev["pitches"]]
-            tied = set(ev["pitches"]) if ev["tie"] else set()
+            tied = tied_pitches(ev)
             t += ev["duration"]
     state, out = {}, set()
     for t, v, k, pitch, tied in sorted(notes):
@@ -285,7 +320,7 @@ def _voice(events: list[dict], voice: int, tied_in: set, printed: set) -> tuple[
     out, firsts, triplets, t, group = [], [], [], 0, []
     for k, ev in enumerate(events):
         # A tie goes on to the same pitch in the voice's next note, or over the barline.
-        tied = {p for p in ev["pitches"] if ev["tie"] and (k + 1 == len(events) or p in events[k + 1]["pitches"])}
+        tied = {p for p in tied_pitches(ev) if k + 1 == len(events) or p in events[k + 1]["pitches"]}
         notes = [_note(ev, voice, p, j > 0, p in tied_in, p in tied,
                        spelled(p)[1] if (voice, k, p) in printed else None)
                  for j, p in enumerate(ev["pitches"] or [None])]
@@ -320,6 +355,10 @@ def ties_out(measure: ET.Element) -> dict[int, set]:
     return {k: {_pitch(n) for n in notes if n.find("pitch") is not None
                 and any(t.get("type") == "start" for t in n.findall("tie"))}
             for k, notes in enumerate(last.values(), 1)}
+
+
+def _is_wedge(el: ET.Element) -> bool:
+    return el.tag == "direction" and el.find("direction-type/wedge") is not None
 
 
 def _is_text(el: ET.Element) -> bool:
@@ -435,17 +474,18 @@ def close_ties(measure: ET.Element, following: ET.Element | None) -> None:
 
 def replace(measure: ET.Element, voices: list[list[dict]], tied_in: dict[int, set], fifths: int,
             texts: list[tuple[int, ET.Element]] = (), open_words: dict[int, bool] | None = None,
-            keep_words: bool = False) -> int:
+            keep_words: bool = False, own_wedges: bool = False) -> int:
     """Put the voices in place of the measure's notes, with their syllables, and texts
-    ((onset, direction)) in place of its words, or with keep_words beside them; other
-    directions stay at their onsets. Return the number of syllables."""
+    ((onset, direction)) in place of its words, or with keep_words beside them; with
+    own_wedges, the hairpins among texts in place of the measure's. Other directions stay at
+    their onsets. Return the number of syllables."""
     old = onsets(measure)
-    for el in [c for c in measure if _is_text(c) and not keep_words]:
+    for el in [c for c in measure if (_is_text(c) and not keep_words) or (own_wedges and _is_wedge(c))]:
         measure.remove(el)
     children = list(measure)
     music = [k for k, c in enumerate(children) if c.tag in ("note", "backup", "forward")]
     first, last = (music[0], music[-1]) if music else (len(children), len(children))
-    movable = sorted([(t, el) for t, el in old if el.tag in MOVABLE and (keep_words or not _is_text(el))
+    movable = sorted([(t, el) for t, el in old if el.tag in MOVABLE and el in children
                       and first < children.index(el) <= last] + list(texts), key=lambda x: x[0])
     for el in [children[k] for k in music] + [el for _, el in movable if el in children]:
         measure.remove(el)
