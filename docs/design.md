@@ -412,6 +412,9 @@ Lessons from the rounds (newest last):
   octave. Changes that only tidy the output belong at the very end.
 - **Look at the print, not only at the file** (rounds 14 and 15). The tempo marks were right
   in the MusicXML and black boxes on the page.
+- **Read a song's open issues against its output before reporting them** (round 16). Two
+  lines had been put right by later runs and were still listed: אתה הצבת's E flats, right
+  since 2026-11-29, and Siyahamba's comparison, made in round 15.
 
 ## A checklist, from the lessons
 
@@ -439,6 +442,8 @@ Before committing:
 After a round:
 - Figures added up; what was not checked said; the lesson written here as a rule for next
   time, not as a story; an unseen page tried.
+- The open issues of each song compared read against its output, and the stale ones taken
+  out.
 
 ## How work is done
 

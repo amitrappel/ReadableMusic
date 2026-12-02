@@ -115,14 +115,15 @@ Where an item names a sample, it was seen there.
 - **Handwriting:** on נערה במשקפים, five readings of systems 2 and 3 got 24 to 34 of 40
   notes right, mostly a step or a third off, in other places each time; the composer's
   name, in small cursive, is missed or misread.
-- **`01 - אתה הצבת`:** bars 10 and 12 have E flat for the first D of their sixteenths;
-  bar 9's fermata belongs to the "(Finis 𝄐)" under it but goes to the system above;
-  "Kanon" above the first staff is missing.
+- **`01 - אתה הצבת`** (every note and syllable right, round 16): bar 8's fermata belongs to
+  the "(Finis 𝄐)" under it but goes to the system above, in Audiveris's reading too, so
+  comparing the two does not find it; "Kanon" above the first staff is missing; a slur
+  that goes on over a system break ends at it.
 - **Verses above the systems** (round 9): Claude reads one system at a time, so a line
   that starts on a pickup at the end of the system above starts a note late; the
-  syllables are its guess. Only `reader.py` reads verses, not `fresh.py`.
-- **Lines firmed in enlarged pictures** (round 9) change Siyahamba's input too (118 DPI,
-  enlarged 3 times); it was run on 2026-11-29, but not compared with the original since.
+  syllables are its guess, and the same tune in two systems can have them on other notes
+  (Agni Parthene, systems 1 and 2). In some systems Claude leaves out the lines' commas
+  and full stops (two of six, round 16). Only `reader.py` reads verses, not `fresh.py`.
 - **Part names on scans** are those Claude reads beside the first system (since 2026-12-01);
   a staff without a label there, such as a solo that enters later, is still named from its
   clef and range (Imagine: the solo is "Mezzo-soprano").

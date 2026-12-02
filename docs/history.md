@@ -1528,3 +1528,26 @@ of it one of these. It first showed two faults of the change itself: "①" is a 
 but not to `int()`, which lost all of אתה הצבת's reading, and a clef given to a hidden voice
 before the first-page check moved Michtav's solo an octave. The tempo marks, right in the
 file, were black boxes in print until looked at.
+
+## Agni Parthene and אתה הצבת compared again (round 16, 2026-12-02)
+
+Both as their run of 2026-11-29 and the replay of step 21 left them; nothing was sent.
+
+**Agni Parthene** (a Word document holding a picture of each page at 100 DPI, two pages):
+all 67 bars right, the melody's 151 notes and the lower staff's 68 chords with their 26
+ties. The four verses are right word by word, but in systems 3 and 6 Claude left out their
+commas and full stops. Where the syllables go is Claude's guess, the verses being printed
+above the systems: systems 1 and 2 have the same tune and end their lines on other notes,
+and the second line starts in bar 12, not on the last quarter of bar 11, which is its
+pickup at the end of the system above.
+
+**אתה הצבת** (handwriting, scanned, one page): all 61 notes and 61 syllables right, with
+①②③, "sostenuto" and "(Finis)". The E flats listed as open for the first sixteenths of
+bars 10 and 12 (9 and 11 now that the pickup is bar 0) have been D since the run of
+2026-11-29. Still wrong: a fermata in bar 8, where Audiveris puts it too (the "(Finis 𝄐)"
+between the systems belongs to bar 12, under it); "Kanon" above the first staff; and three
+slurs that go on over a system break, which end at it.
+
+Each of these is one place in one song. The fermata would need a rule that drops one of
+two fermatas at the same place in two systems, which a chorale can have, so nothing was
+built. Two lines of the open issues were found stale and corrected.
