@@ -1586,7 +1586,7 @@ with what the run of pages 1-2 knew. Run without sending anything, on the twelve
   All My Loving; Male Solo, Female Solo on You Will Be Found);
 - the five notation-program PDFs taken for scans are read as what they are, with page 1's
   credits; no first-page request is sent;
-- 31 answers kept by the runs of the page alone were used again; 9 requests are new, for
+- 18 answers kept by the runs of the page alone were used again; 8 requests are new, for
   the measures that, with a meter, no longer add up, which a run of the whole song sends.
 
 A fault of the whole upload was mended in the app: words between two systems that hide a
