@@ -1606,3 +1606,12 @@ shows it, so the tool now carries them, and the notes are as on the page alone.
 A run with `--dry` to check that change deleted the answers paid for on five pages ($0.56),
 as the tool emptied its folder before each run; it now keeps them. Those five pages are left
 as Audiveris read them until sent again.
+
+They were sent again ($0.61). Carrying page 1's clefs had meanwhile put Michtav le-achi's
+staves wrong: its page 1 hides the solo staff that begins page 3, so the clefs went one staff
+off (the solo an octave high, the alto an octave low). The tool now carries them only where
+page 3's first system has page 1's staves, by the clefs Claude read on the page alone. And
+text that repeats a credit is a running title, as on a later page of a whole run (Michtav's
+"Michtav le-achi" was printed over bar 13). Then nothing was left to send, and the twelve
+pages are as above. The round cost $5.35: $3.93 for
+the pages run alone and האדון הרופא's pages 1-3, $0.81 and $0.61 after pages 1-2.

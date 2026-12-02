@@ -242,7 +242,8 @@ ElementTree or as text.
   (`samples/page-3/<sample> - page 3.pdf`) as the run of its first pages left the song, into
   `work/samples/<sample> - page 3, after pages 1-2/`: the earlier run tells whether the PDF
   is a notation program's, gives its credits, Claude's reading of the first page in place
-  of a new one, the last meter and the part names, and the bars go on from its last. The
+  of a new one (its clefs where this page's first system has the same staves), the last
+  meter and the part names, and the bars go on from its last. The
   answers a run of the page alone kept are used again; `--dry` sends nothing and says which
   requests would be sent. The app does none of this: an upload is a song of its own (the
   owner's choice, 2026-12-02).
@@ -432,6 +433,9 @@ Lessons from the rounds (newest last):
   notation program's PDF was taken for a scan; without a meter no note was beamed; without
   names men's staves were called Soprano and Alto. Try a page from the middle when a step
   takes something from the first page.
+- **Carry a fact only to what it describes** (round 17). Page 1's clefs are those of its first
+  system's staves; given to page 3's, where a solo staff comes first (Michtav le-achi), they
+  put the solo an octave high and the alto an octave low.
 - **Keep what was paid for** (round 17). A test tool that emptied its folder before each run
   deleted, on a run that sent nothing, the answers paid for on five pages ($0.56). A folder
   is cleared only of what can be made again for free.
