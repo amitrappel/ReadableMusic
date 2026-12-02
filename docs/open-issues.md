@@ -173,6 +173,10 @@ two items away.
 
 Not of the middle page:
 
+- **On a notation program's PDF a measure that adds up is never looked at:** VCT
+  Radioactive, bar 9, the second alto's last note is D, not C sharp, and its tie is lost;
+  read as a scan, with Claude on every system, it was right.
+
 - **Somethin' Stupid's voices are an octave high**, pages 1-2 included: Audiveris reads their
   octave treble clefs as treble, and the first system, which Claude checks, shows only the
   piano.

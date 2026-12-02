@@ -432,6 +432,9 @@ Lessons from the rounds (newest last):
   notation program's PDF was taken for a scan; without a meter no note was beamed; without
   names men's staves were called Soprano and Alto. Try a page from the middle when a step
   takes something from the first page.
+- **Keep what was paid for** (round 17). A test tool that emptied its folder before each run
+  deleted, on a run that sent nothing, the answers paid for on five pages ($0.56). A folder
+  is cleared only of what can be made again for free.
 
 ## A checklist, from the lessons
 
@@ -449,7 +452,10 @@ Before choosing what to fix:
 Before paying:
 - Everything that can be learned from kept answers and replays comes first.
 - A saving counted on, such as answers used again, is shown first by a run that sends
-  nothing (`--dry`).
+  nothing (`--dry`). It counts the first requests, not those their answers lead to (a
+  second look, a comparison).
+- Nothing paid for is deleted: a run clears its folder of what it makes again for free, and
+  keeps Claude's answers.
 - Look at what the request will show, and at what would be lost if it fails.
 - Set beforehand the result that decides, and the one that rejects.
 

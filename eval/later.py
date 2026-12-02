@@ -5,14 +5,16 @@ Usage: uv run --env-file .env python -X utf8 eval/later.py [--inputs DIR] [--dry
 Each input, "<song> - page 3.pdf", is run with what the run of "<song> - pages 1-2" in
 work/samples knew, into "work/samples/<song> - page 3, after pages 1-2/":
 - whether the PDF is a notation program's: a later page has no title, by which a run tells;
-- Claude's reading of the first page (credits, part labels, whether the words are verses),
-  in place of asking it about this page, and the last meter of the earlier pages, which a
-  later page does not print; not their clefs or key, which a later page prints itself;
+- Claude's reading of the first page (credits, part labels, the first system's clefs, whether
+  the words are verses), in place of asking it about this page: on a scan a run gives each
+  part its first system's clef in every system that shows it; and the last meter of the
+  earlier pages, which a later page does not print; not their key, which it prints itself;
 - the earlier pages' part names, where there are as many parts;
 - bar numbers that go on from theirs.
-Claude's answers that a run of the page alone ("<song> - page 3") kept are used again for
-the very same requests; only the others are sent. With --dry none is sent, and the run
-says which it would send. The app itself does none of this: an upload is a song of its own.
+Claude's answers that an earlier run of this kind or a run of the page alone ("<song> - page
+3") kept are used again for the very same requests; only the others are sent, and a run
+again keeps every answer it finds in its folder. With --dry none is sent, and the run says
+which it would send. The app itself does none of this: an upload is a song of its own.
 """
 
 import argparse
@@ -58,7 +60,7 @@ def facts(earlier: Path) -> dict:
 def kept_reading(known: dict) -> Reading:
     a = known["answer"]
     credits = {kind: a[kind].strip() for kind in ("title", "subtitle", "composer", "lyricist", "arranger") if a[kind].strip()}
-    return Reading([], NO_KEY, known["time"], credits, tuple(" ".join(n.split()) for n in a["notes"] if n.strip()),
+    return Reading([s["clef"] for s in a["staves"]], NO_KEY, known["time"], credits, tuple(" ".join(n.split()) for n in a["notes"] if n.strip()),
                    a["legibility"], tuple(p.strip() for p in a["problems"] if p.strip()), a["verses"],
                    tuple(s["label"].strip() for s in a["staves"]))
 
@@ -82,15 +84,15 @@ def main() -> None:
     ask, here = claude.answer, {}
 
     def answer(client, messages, schema, max_tokens, what="answer"):
-        """The answer the run of the page alone kept for this very request, or Claude's."""
-        alone = here["alone"] / "work" / "claude"
-        got = claude.recorded(alone, client, messages, schema, max_tokens, what) if alone.is_dir() else (None, 0.0, "")
-        if got[2] != "not recorded" and alone.is_dir():
-            path = next(alone.glob(f"* {claude._fingerprint(messages, schema, max_tokens)}.json"))
-            claude.RECORD.mkdir(parents=True, exist_ok=True)
-            shutil.copy(path, claude.RECORD / path.name)
-            here["reused"] += 1
-            return got  # with what it cost then, so that the cap of a notation program's PDF counts it
+        """The answer kept for this very request, by an earlier run of this page after the
+        first ones or by the run of the page alone, or Claude's."""
+        claude.RECORD.mkdir(parents=True, exist_ok=True)
+        for kept in (claude.RECORD, here["alone"] / "work" / "claude"):
+            if kept.is_dir() and (got := claude.recorded(kept, client, messages, schema, max_tokens, what))[2] != "not recorded":
+                if kept != claude.RECORD:
+                    shutil.copy(next(kept.glob(f"* {claude._fingerprint(messages, schema, max_tokens)}.json")), claude.RECORD)
+                here["reused"] += 1
+                return got  # with what it cost then, so that the cap of a notation program's PDF counts it
         here["new"].append(what)
         if args.dry:
             return None, 0.0, "not sent (--dry)"
@@ -138,11 +140,13 @@ def main() -> None:
         if not (earlier / "log.txt").is_file():
             print(f"        no run of {earlier.name}: skipped")
             continue
-        if dest.exists():
-            shutil.rmtree(dest)
+        # What an earlier run here paid for stays (work/claude); the rest is made again.
+        for path in [*dest.glob("*"), *(dest / "work").glob("*")] if dest.exists() else []:
+            if path.name not in ("work", "claude"):
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
         known = facts(earlier)
         here.update(known=known, alone=alone, reused=0, new=[], paid=0.0, notes=[])
-        (dest / "work").mkdir(parents=True)
+        (dest / "work").mkdir(parents=True, exist_ok=True)
         (dest / "work" / pipeline.KEPT).write_text(json.dumps(
             {"inputs": pipeline._uploaded([src]), "reading": asdict(kept_reading(known))}), encoding="utf-8")
         start, lines = time.monotonic(), [f"Taken from {earlier.name}: a {'notation program' if known['notation'] else 'scanned'} "

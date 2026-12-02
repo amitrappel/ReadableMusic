@@ -1593,3 +1593,16 @@ A fault of the whole upload was mended in the app: words between two systems tha
 staff were given to both (האדון הרופא, pages 1-3: an "A" and a segno on bar 2's bass); the
 rule now compares the staves each system shows. 1 unit test more (192); the replay of the
 22 samples changed nothing.
+
+Then 8 requests were sent ($0.81, as estimated; All My Loving's answer led to one more). The
+pages after pages 1-2 against the pages alone: the same notes on most; where the two differ,
+the measures that add up on a notation program's PDF are Audiveris's, Claude no longer
+reading them (VCT bar 9: a D for a C sharp, the tie lost; Somethin' Stupid's last rest a
+half for a half double dotted), and Michtav's bar 7 was left at the cap. The tool first
+left page 1's clefs out, and two bars of All My Loving's third staff came out an octave
+high: on a scan a run gives each part the clef of its first system in every system that
+shows it, so the tool now carries them, and the notes are as on the page alone.
+
+A run with `--dry` to check that change deleted the answers paid for on five pages ($0.56),
+as the tool emptied its folder before each run; it now keeps them. Those five pages are left
+as Audiveris read them until sent again.
