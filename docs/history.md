@@ -1551,3 +1551,24 @@ slurs that go on over a system break, which end at it.
 Each of these is one place in one song. The fermata would need a rule that drops one of
 two fermatas at the same place in two systems, which a chorale can have, so nothing was
 built. Two lines of the open issues were found stale and corrected.
+
+## Page 3 of thirteen songs (round 17, 2026-12-02)
+
+Pages never run with the current code. האדון הרופא was run with pages 1-3, to keep page 1's
+context, and the answers kept for pages 1-2 were to be reused; but a third page added a part
+to Audiveris's reading, every request changed, and none was reused ($1.47). The other twelve
+were run as page 3 alone ($2.46), as a page photographed on its own would be. $3.93 in all.
+
+| Page | Checked | Found |
+|---|---|---|
+| האדון הרופא, pages 1-3 | every note of page 3 (228); pages 1-2 against round 13's | page 3 right; pages 1-2 one note wrong of 799 (bar 28, E for E flat); an "A" and segno on bar 2's bass; the hairpin of bar 11 read |
+| Ave verum corpus | system 1 note by note, the rest by eye | right; no beams, no meter, bars from 1 |
+| All My Loving | every bar | two notes wrong where the draft had none to set against Claude's (bars 2 and 8); named SATB, a men's choir |
+| fly me to the moon | every bar | right |
+| ניגע אל החלום | system 1 | final letters lost; lyric lines 2-4; bar 46's 2/4 left at the cap; marks Audiveris made up (accents, commas) |
+| Lida Rose | the clefs | the women's five bars an octave low; names "Soprano, Alto" for men |
+| Mamma Mia, Hurricane, Michtav, Somethin' Stupid, VCT, You Will Be Found, נועדת לי | by eye | Somethin' Stupid's voices an octave high; names; no beams on five |
+
+Faults of a kind, by page: no meter at the start on all twelve; bars from 1 on all twelve;
+not one beam on seven; read as a scan on five of ten notation-program PDFs; wrong names on
+six. These are listed under "A page from the middle of a song" in the open issues.

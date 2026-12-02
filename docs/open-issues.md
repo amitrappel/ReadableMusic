@@ -143,6 +143,39 @@ Where an item names a sample, it was seen there.
   server-side fallbacks to another model, which are not turned on. Claude Opus 5.5's effort
   defaults to `medium`, which the code leaves as it is.
 
+## A page from the middle of a song (round 17)
+
+Page 3 of twelve songs, run alone:
+
+- **Taken for a scan:** a notation program's PDF counts as one only where its text holds a
+  credit, so a page without a title is read as a scan (five of ten: Hurricane, Michtav
+  le-achi, Somethin' Stupid, VCT Radioactive, You Will Be Found): Claude reads every system,
+  and Audiveris's beams and slurs are dropped.
+- **No meter:** a page that prints none gets none, and music21 beams nothing without one;
+  seven of the twelve came out without a single beam.
+- **Bars from 1:** the first bar is numbered 1, not as printed (37 on ניגע אל החלום).
+- **Names:** Claude's labels are used on scans only (Mamma Mia: "S" named Mezzo-soprano 1;
+  נועדת לי: "S", "M" as "Soprano, Alto" 1 and 2); four staves without labels are SATB even
+  where three are octave treble (All My Loving, a men's choir); two voices on an octave
+  treble staff are "Soprano, Alto" (Lida Rose); "M.S.", "F.S." (male and female solo) are
+  named from their range (You Will Be Found).
+- **A section in other clefs** at the end of the upload is short, so the clef rule takes it
+  for a misreading (Lida Rose: the women's five bars an octave low); Audiveris does not read
+  a bass clef with an 8 above.
+- **Chord symbols with a flat** printed again as words, the flat as a box (נועדת לי: Gm7♭5,
+  G♭maj7); "Verse 1" in a box taken for a credit.
+- **Words between two systems** where a system hides a staff: the rule that gives them to
+  the lower system compares staff 1, not the highest shown (האדון הרופא pages 1-3: "A" and
+  the segno on bar 2's bass).
+
+Not of the middle page:
+
+- **Somethin' Stupid's voices are an octave high**, pages 1-2 included: Audiveris reads their
+  octave treble clefs as treble, and the first system, which Claude checks, shows only the
+  piano.
+- **ניגע אל החלום** has lyric lines numbered up to 7 in a song of one verse (Audiveris's
+  lines at other heights), and the cap left bar 46 without its 2/4.
+
 ## The editor
 
 - The line editor cannot add syllables that recognition missed (the count of syllables

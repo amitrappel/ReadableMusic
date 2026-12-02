@@ -415,6 +415,15 @@ Lessons from the rounds (newest last):
 - **Read a song's open issues against its output before reporting them** (round 16). Two
   lines had been put right by later runs and were still listed: אתה הצבת's E flats, right
   since 2026-11-29, and Siyahamba's comparison, made in round 15.
+- **Prove a saving before paying on it** (round 17). Pages 1-3 were run to reuse the kept
+  answers of pages 1-2; none was reused, as a third page changed every request, and the
+  first song cost $1.47 for an expected $0.50. A run with the API cut off shows for free
+  which requests would be reused.
+- **Each step may lean on page 1 without saying so** (round 17). A page from the middle has
+  no title, no full part names, no meter and does not start at bar 1. Without a title a
+  notation program's PDF was taken for a scan; without a meter no note was beamed; without
+  names men's staves were called Soprano and Alto. Try a page from the middle when a step
+  takes something from the first page.
 
 ## A checklist, from the lessons
 
@@ -444,6 +453,7 @@ After a round:
   time, not as a story; an unseen page tried.
 - The open issues of each song compared read against its output, and the stale ones taken
   out.
+- A page from the middle of a song tried as well as its first.
 
 ## How work is done
 
