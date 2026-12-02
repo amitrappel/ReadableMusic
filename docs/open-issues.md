@@ -169,11 +169,30 @@ left the song, where none of these happens.
   for a misreading (Lida Rose: the women's five bars an octave low); "Verse 1" in a box is
   taken for a credit (נועדת לי).
 
+## The site as a newcomer meets it (step 24, 2026-12-02)
+
+Seen in a browser at desktop and phone widths, on finished samples; step 24 fixed the
+downloads without the edits, the panels cut off on a phone, the clef rows run together,
+every file named `score` and the upload page's "Lyrics in English for now".
+
+- **On a phone the score is drawn at the page's width:** lyrics 6 pixels high, a notehead
+  about 3, so a finger cannot be sure of the note it taps; the header and the help fill
+  the first half of the screen.
+- **The dashed upload box takes no dropped file** (from the code, not tried by hand): only
+  the small "Choose Files" button does; a PDF dropped elsewhere in it is opened by the
+  browser, away from the site.
+- **The page's address is the only way back to a result,** and no page says so.
+- **Nothing says that notes are not corrected here,** nor where (MuseScore opens the
+  MusicXML).
+- **The original is not shown** while the page asks to check the lyrics; the uploaded pages
+  are deleted when the conversion ends.
+- **No undo,** but reloading the page before saving.
+
 ## The editor
 
 - The line editor cannot add syllables that recognition missed (the count of syllables
   typed must match); add those by clicking the note.
-- The edit box can cover the staff below the clicked note (phase 2; not checked since).
+- The edit box covers the staff below the clicked note (seen 2026-12-02).
 
 ## The server and the command line
 

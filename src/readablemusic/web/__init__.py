@@ -22,6 +22,7 @@ from collections import defaultdict
 from concurrent.futures import BrokenExecutor, ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
+from xml.etree.ElementTree import parse as parse_xml
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import (
@@ -281,6 +282,18 @@ def try_again(job: str, request: Request):
     return {"queued": True}
 
 
+def download_name(folder: Path) -> str:
+    """The name a job's files are saved under: the score's title, as last saved, made safe
+    for a file name ("Lida Rose / Will I Ever Tell You" -> "Lida Rose - Will I Ever Tell
+    You"), so that a second song is not "score (1).pdf"; "score" where there is none."""
+    try:
+        title = parse_xml(folder / "score.musicxml").findtext("work/work-title") or ""
+    except (OSError, ParseError):
+        title = ""
+    title = re.sub(r'[<>"?*\x00-\x1f]', "", re.sub(r"[\\/:|]", " - ", title))
+    return " ".join(title.split()).strip(" .-")[:100].rstrip(" .-") or "score"
+
+
 @app.get("/jobs/{job}/score.{ext}")
 def download(job: str, ext: str):
     if ext not in ("musicxml", "pdf"):
@@ -289,7 +302,7 @@ def download(job: str, ext: str):
     if not path.is_file():
         raise HTTPException(404, "Not ready")
     media = "application/pdf" if ext == "pdf" else "application/vnd.recordare.musicxml+xml"
-    return FileResponse(path, media_type=media, filename=f"score.{ext}")
+    return FileResponse(path, media_type=media, filename=f"{download_name(path.parent)}.{ext}")
 
 
 @app.put("/api/jobs/{job}/score.musicxml")

@@ -190,7 +190,9 @@ harm: the score then stays as Audiveris read it.
   line of lyrics as text; edit the title, credits and part names; choose each part's clef,
   the key and the time, which reads the notes again on the server (`reread.py`); spread the
   voices over more staves or gather them onto fewer (`staves.py`); save, which engraves a
-  new PDF. Downloads: MusicXML and PDF.
+  new PDF. Downloads: MusicXML and PDF, named after the title as last saved ("All My
+  Loving.pdf", `score` without one); a download with changes not yet saved saves them
+  first, since the files are made on the server (step 24).
 - Each job runs in its own process, one at a time, and is deleted after 24 hours.
 
 ## Modules
@@ -264,6 +266,10 @@ ElementTree or as text.
   from music21 with known answers, rendered as four staves, as two shared staves, and as
   bad scans; scores notes (F1) and lyrics. Last measured in round 5 (notes/lyrics: satb
   98.9/89.6, shared 98.0/95.5, bad 91.6/86.6).
+- **The site in a browser:** the pages are looked at in headless Edge (Playwright, run with
+  `uv run --no-project --with playwright`), 1280 and 390 pixels wide, on a local server
+  (`READABLEMUSIC_DATA` set to a scratch folder) whose job folders hold finished samples and
+  hand-written `status.json` files for the other states: free, nothing converted (step 24).
 - `scripts/`: `fetch_tools.py` (Audiveris and OCR data for Windows), `try_server.sh` and
   `measure_docker.sh` (a running server or a container), `compare_scores.py` (two
   MusicXML results of one score).
@@ -377,6 +383,9 @@ told in [history.md](history.md). The routine and checklist that apply them are 
 - **Only a real run finds some bugs** (tidy-up): the replay starts from readings that once
   worked.
 - **Test a safety net by taking away the fix it backs up** (round 10).
+- **Look at the site as a newcomer meets it, at a phone's width too** (step 24). The
+  server's tests pass while a panel runs off a phone's screen and a download leaves out the
+  edits just made; only the pages in a browser show it.
 
 ### Paying
 

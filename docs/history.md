@@ -1679,3 +1679,26 @@ notes changed:
 None made a right note wrong; where Claude's own reading was right it kept it (Imagine bar 3).
 The other 19 samples did not change. 2 unit tests more (201); one test changed, as the rule
 does: where the draft's rhythm leaves Claude's, its notes in order now say something.
+
+## Step 24: the site as a newcomer meets it (2026-12-02)
+
+The owner turned from the recognition to the app. The upload page, the job page in each
+state, and the editor were looked at as a newcomer would, in headless Edge at 1280 and 390
+pixels wide, on a local server holding three finished samples (All My Loving, האדון הרופא,
+נועדת לי) and stand-in jobs for the other states: free, nothing converted. Clicking a
+note, editing a lyric, the menu and the three panels worked; eleven things did not, or
+were not said. The five sure and small ones were fixed:
+
+| What a newcomer met | Fixed |
+|---|---|
+| After an edit, MusicXML and PDF downloaded the last saved file, without a word | a download with changes not yet saved (an open box's included) saves them first, then downloads |
+| On a phone the three panels ran 18 pixels off the left edge: their width left out their padding | `box-sizing: border-box` |
+| The clef of each part ran together in one paragraph in "Clef, key and time" | one row each |
+| Every download was `score.pdf` or `score.musicxml` | named after the title as last saved, `score` without one; Hebrew titles too |
+| The upload page said "Lyrics in English for now" | "Lyrics in English or Hebrew" (design.md, Scope) |
+
+Checked in the browser: an edit followed by PDF, by MusicXML with the box still open, and
+on a phone through the menu each downloaded the edit, named "All My Loving"; נועדת לי's
+PDF is named in Hebrew; the panels and the clef rows looked at again at both widths. One
+unit test more (202). The pipeline did not change, so the samples were not replayed. The
+other six are in open-issues.md, the phone's score first.

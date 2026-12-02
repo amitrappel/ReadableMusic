@@ -70,6 +70,20 @@ def test_edited_score_replaces_results(client):
     assert ">hello<" in client.get(f"/jobs/{job}/score.musicxml").text
 
 
+def test_downloads_are_named_after_the_title_as_saved(client):
+    job = upload(client).headers["location"].rsplit("/", 1)[1]
+    named = lambda ext: client.get(f"/jobs/{job}/score.{ext}").headers["content-disposition"]  # noqa: E731
+    assert named("pdf") == 'attachment; filename="score.pdf"'  # no title read
+    xml = client.get(f"/jobs/{job}/score.musicxml").text
+    for title, name in [("Lida Rose / Will I Ever Tell You", "Lida%20Rose%20-%20Will%20I%20Ever%20Tell%20You"),
+                        ("נועדת לי", "%D7%A0%D7%95%D7%A2%D7%93%D7%AA%20%D7%9C%D7%99"),
+                        ('"?*', "score")]:
+        titled = re.sub(r"<score-partwise[^>]*>", rf"\g<0><work><work-title>{title}</work-title></work>", xml, count=1)
+        assert client.put(f"/api/jobs/{job}/score.musicxml", content=titled.encode()).json() == {"saved": True}
+        expected = f"filename*=utf-8''{name}" if name != "score" else 'filename="score'
+        assert expected in named("musicxml") and expected in named("pdf")
+
+
 def test_rejects_bad_input(client):
     assert upload(client, "notes.exe").status_code == 400
     assert client.get("/api/jobs/../../etc").status_code == 404

@@ -581,6 +581,17 @@ async function loadEditor() {
     if (!$("popup").contains(e.target) && !$("score").contains(e.target)) closePopup(true);
   });
   $("save").addEventListener("click", save);
+  // The files are made on the server, so a download with changes not yet saved (an open
+  // box's included) saves them first, and then downloads what was saved.
+  for (const id of ["get-xml", "get-pdf"]) {
+    $(id).addEventListener("click", async e => {
+      closePopup(true);
+      if (!dirty) return;
+      e.preventDefault();
+      await save();
+      if (!dirty) $(id).click();
+    });
+  }
   // On a narrow screen the tools are in a menu, which a choice or a click elsewhere closes.
   const menu = open => {
     $("menu").classList.toggle("open", open);
