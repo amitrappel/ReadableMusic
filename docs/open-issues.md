@@ -173,11 +173,11 @@ left the song, where none of these happens.
 
 Seen in a browser at desktop and phone widths, on finished samples; step 24 fixed the
 downloads without the edits, the panels cut off on a phone, the clef rows run together,
-every file named `score` and the upload page's "Lyrics in English for now".
+every file named `score` and the upload page's "Lyrics in English for now"; step 25 laid
+the score out for a phone.
 
-- **On a phone the score is drawn at the page's width:** lyrics 6 pixels high, a notehead
-  about 3, so a finger cannot be sure of the note it taps; the header and the help fill
-  the first half of the screen.
+- **A note without a lyric is tapped on its notehead,** about 6 pixels wide on a phone;
+  syllables are wider. Taps were tried in an emulated phone, not with a finger.
 - **The dashed upload box takes no dropped file** (from the code, not tried by hand): only
   the small "Choose Files" button does; a PDF dropped elsewhere in it is opened by the
   browser, away from the site.

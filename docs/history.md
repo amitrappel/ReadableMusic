@@ -1702,3 +1702,40 @@ on a phone through the menu each downloaded the edit, named "All My Loving"; × ×
 PDF is named in Hebrew; the panels and the clef rows looked at again at both widths. One
 unit test more (202). The pipeline did not change, so the samples were not replayed. The
 other six are in open-issues.md, the phone's score first.
+
+## Step 25: the score laid out for a phone (2026-12-02)
+
+On a phone the editor drew the PDF's page shrunk to the screen: 12% of Verovio's size,
+lyrics 6 pixels high, a notehead about 3, under a header and help that took the first
+270 pixels. The choice that the editor shows the PDF's lines was questioned first.
+Pinch-zoom (free) and the page at a readable size scrolled sideways both make the reader
+pan along every line and back. So below about 850 pixels the editor now gets a page as
+wide as the screen, at 28%, and Verovio breaks its lines. The PDF, the downloads and wider
+screens keep the PDF's lines.
+
+The size was chosen by eye on two songs at 24, 28 and 32%. At 32 a line held one measure,
+at 24 the lyrics were small for a finger. Verovio fills each line where the PDF's are 60%
+full, so the tenors' "doon doon" ran together. More room between words (3 against 2)
+mended it at one measure fewer a line; wider spacing overall also stretched lines without
+lyrics. On the narrow page the centred title and the credits at the sides shared a line
+and ran into each other; they are centred there, one under another.
+
+Found on the way, and fixed: on a phone, the edit box of a note in the right third of the
+screen ran past its edge (the page grew to 509 pixels), so the browser zoomed out, and the
+resize that followed redrew the score and closed the box. The box is kept inside the
+screen, and only a change of width redraws. The status went to a short line of its own
+under the buttons, and the help leaves out the keys a touchscreen lacks: the music now
+starts at about 176 pixels.
+
+Checked in headless Edge, on a local server holding every sample's output (23):
+- At 390 pixels, every one loads. No text runs past the page and no credits overlap; a
+  line holds 1 to 8 measures, and the page never scrolls sideways.
+- A tap opened the note tapped: on a syllable, on a notehead, at the right edge.
+- On a phone, an edit was drawn and saved. A change of height left the box open. Turned
+  sideways (844 pixels), the phone shows 5 to 6 measures a line.
+- At 1280 pixels the lines are the PDF's ([3, 3, 3, 4, 4] in All My Loving), before and
+  after the window was made 600 wide and back.
+
+Tests: 202 pass; none were added, since the change is in the browser's script. The
+pipeline did not change, so the samples were not replayed. Not checked: a real phone, a
+real finger, iOS Safari's own resizes.

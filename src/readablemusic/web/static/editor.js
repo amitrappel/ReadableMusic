@@ -8,6 +8,25 @@ const $ = id => document.getElementById(id);
 // The PDF's page (_toolkit in engrave.py): A4 with 5 mm staves is 1.44 times Verovio's natural
 // size, with 20 mm margins at the sides, and the lines are the PDF's, written in the score.
 const PAGE = { pageWidth: 3024, pageHeight: 4277, pageMarginLeft: 288, pageMarginRight: 288, lyricWordSpace: 2.0 };
+// The smallest size the score is drawn at, in percent of Verovio's natural size: staves 20
+// pixels high, lyrics 14 (at the page's width a phone drew them at 12%, lyrics 6 pixels high).
+// A window too narrow for the page at this size, under about 850 pixels (a phone, a tablet held
+// upright), is given a page as wide as itself, with narrow margins, whose lines Verovio
+// breaks to fit; the PDF, the downloads and a wider window keep the PDF's lines.
+const MIN_SCALE = 28;
+const SIDE = 8;  // pixels of margin at the sides of a page as wide as the window
+
+// Verovio's options for a window this many pixels wide.
+function layout(width) {
+  const fit = Math.floor(width * 100 / PAGE.pageWidth);
+  if (fit >= MIN_SCALE) return { ...PAGE, scale: fit, breaks: "line" };
+  const units = 100 / MIN_SCALE;  // Verovio's units to a pixel
+  return {
+    ...PAGE, scale: MIN_SCALE, breaks: "auto", pageWidth: Math.floor(width * units),
+    pageMarginLeft: Math.round(SIDE * units), pageMarginRight: Math.round(SIDE * units),
+    lyricWordSpace: 3.0,  // Verovio fills each line; the PDF's lines are 60% full, which leaves the words room
+  };
+}
 
 let tk, xml, notes, verses;
 let dirty = false;
@@ -93,11 +112,15 @@ function setLyric(note, v, value) {
 function render() {
   const copy = xml.cloneNode(true);
   Array.from(copy.getElementsByTagName("note")).forEach((n, i) => n.setAttribute("id", "n" + i));
+  const options = layout($("score").clientWidth);
+  // On a page as narrow as a phone the credits at the sides run into the title, on the
+  // same line; centred, each has a line of its own.
+  if (options.breaks === "auto") {
+    for (const words of copy.getElementsByTagName("credit-words")) words.setAttribute("justify", "center");
+  }
   tk.setOptions({
-    ...PAGE,
-    scale: Math.max(10, Math.floor($("score").clientWidth * 100 / PAGE.pageWidth)),  // the page fills the window
+    ...options,  // the page fills the window
     adjustPageHeight: true,
-    breaks: "line",
     header: "encoded",  // the title and credits, as in the PDF
     footer: "encoded",
   });
@@ -156,10 +179,14 @@ function openPopup(i, focusVerse) {
   current = { i, before: verses.map(v => shown(lyricOf(note, v))) };
   document.querySelectorAll("#score .current").forEach(e => e.classList.remove("current"));
   g.classList.add("current");
-  const r = g.getBoundingClientRect();
-  popup.style.left = `${Math.max(8, r.left + scrollX - 20)}px`;
-  popup.style.top = `${r.bottom + scrollY + 6}px`;
+  popup.style.left = "0";  // measured at its full width
   popup.hidden = false;
+  // Under the note, and inside the window: on a phone a box running past its edge zooms the
+  // page out, and the resize that follows closed the box.
+  const r = g.getBoundingClientRect();
+  const left = Math.min(r.left - 20, document.documentElement.clientWidth - popup.offsetWidth - 8);
+  popup.style.left = `${Math.max(8, left) + scrollX}px`;
+  popup.style.top = `${r.bottom + scrollY + 6}px`;
   popup.scrollIntoView({ block: "nearest" });
   const input = popup.querySelector(`input[data-verse="${focusVerse}"]`) || popup.querySelector("input");
   input.focus();
@@ -614,10 +641,17 @@ async function loadEditor() {
   $("signs-apply").addEventListener("click", applySigns);
   $("signs-close").addEventListener("click", () => { $("signs").hidden = true; });
   $("staves").addEventListener("change", applyStaves);
-  let resize;
+  // The layout follows the width only; a phone's toolbars and keyboard change the height,
+  // and a new layout then would close the box being typed in.
+  let resize, width = $("score").clientWidth;
   addEventListener("resize", () => {
     clearTimeout(resize);
-    resize = setTimeout(() => { closePopup(true); render(); }, 300);
+    resize = setTimeout(() => {
+      if ($("score").clientWidth === width) return;
+      width = $("score").clientWidth;
+      closePopup(true);
+      render();
+    }, 300);
   });
   addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
 }

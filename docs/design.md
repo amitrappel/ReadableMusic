@@ -121,7 +121,8 @@ Decisions by the project owner:
 11. **Last touches** (`staves.py`, `engrave.py`). Accidentals are printed where notation's
     rules ask for them, and lines are broken where each comes nearest to 60% full at
     Verovio's natural spacing, preferring to start at a rehearsal mark. The MusicXML holds
-    these breaks, so the editor, the PDF and the download agree.
+    these breaks, so the PDF, the download and the editor on a wide screen agree; a
+    narrower screen has lines of its own (see "The web app").
 12. **PDF** (`engrave.py`). Verovio lays out A4 pages with 5 mm staves; svglib and
     reportlab write a vector PDF with the David Libre font (Latin and Hebrew), Hebrew put
     in display order with python-bidi, footnotes and page numbers drawn in a bottom margin.
@@ -185,7 +186,12 @@ harm: the score then stays as Audiveris read it.
 - **Job page:** the steps done and the one running, with why it runs; a stop for a poor
   image, with the choice to upload another or read it anyway; a failure with the choice to
   try again.
-- **Editor** (`editor.js`, Verovio in the browser, the same layout as the PDF): click a
+- **Editor** (`editor.js`, Verovio in the browser). On a screen about 850 pixels wide or more it
+  shows the PDF's page and lines, scaled to the screen. On a narrower one (a phone, a tablet
+  held upright) the page is as wide as the screen, at 28% of Verovio's natural size (staves
+  20 pixels high, lyrics 14); Verovio breaks its lines, with more room between words, and
+  the credits are centred one under another (step 25). The edit box stays inside the
+  screen, and only a change of width lays the score out again. Click a
   note to edit its syllables, one field per verse, `Tab` to the next note; retype a whole
   line of lyrics as text; edit the title, credits and part names; choose each part's clef,
   the key and the time, which reads the notes again on the server (`reread.py`); spread the
@@ -294,6 +300,10 @@ ones it touches (see `CLAUDE.md`).
   the score in the browser, keeping MusicXML note ids in its SVG for clicks.
 - **Edits on the MusicXML in the browser**, sent back whole, instead of lists of edits
   applied with music21: less code and no lossy round trip.
+- **On a phone, the score laid out for the screen** (step 25), not the PDF's page shrunk
+  onto it (12% of its size, lyrics 6 pixels high). The editor's lines there differ from the
+  PDF's, which nobody compares on a phone. Dropped: pinch-zoom and the page at a readable
+  size scrolled sideways, which both make the reader pan along every line and back.
 - **Claude** where Audiveris is weakest (clefs and keys of the first system, credits, the
   notes and words of scans and handwriting), always checked against Audiveris's reading
   and never required.
@@ -374,6 +384,10 @@ told in [history.md](history.md). The routine and checklist that apply them are 
   new reader, measure its limits again.
 - **Before moving code the replay does not run, write its test and run it on the old code**
   (tidy-up).
+- **Size the page for the screen it is read on, and keep everything inside it** (step 25).
+  A layout made for paper is kept for paper and for screens wide enough to show it at a
+  readable size. On a phone, anything that runs past the screen's edge makes the browser
+  zoom out and fire a resize: the edit box near the right edge did, and the redraw closed it.
 
 ### Testing
 

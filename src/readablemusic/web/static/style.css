@@ -64,6 +64,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 #staves-box[hidden] { display: none; }
 #status { color: var(--muted); }
 #help { margin-top: 1rem; }
+/* A phone's first screen is for the music: the status on a short line of its own under the
+   name and the buttons, the help without the keys a touchscreen lacks. */
+@media (max-width: 760px) {
+  #status { order: 1; flex-basis: 100%; font-size: 0.875rem; }
+  #help { font-size: 0.875rem; margin: 0.5rem auto; }
+}
+@media (pointer: coarse) { #help .keys { display: none; } }
 #poor[hidden], #failed[hidden], #again[hidden], #progress[hidden] { display: none; }
 .steps { list-style: none; padding: 0; margin: 1.5rem 0 0.5rem; color: var(--muted); }
 .steps li::before { content: "✓"; display: inline-block; width: 1.5em; }
