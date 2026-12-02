@@ -15,6 +15,7 @@ Live at https://readablemusic-production.up.railway.app. Early development.
 - [docs/open-issues.md](docs/open-issues.md): what is still wrong.
 - [docs/history.md](docs/history.md): every phase and round of work, oldest first.
 - [docs/deployment.md](docs/deployment.md): the server on Railway and the Docker image.
+- [CLAUDE.md](CLAUDE.md): how work on the project is done, the owner's rules and routine.
 
 ## Development
 

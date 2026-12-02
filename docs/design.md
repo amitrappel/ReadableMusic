@@ -2,7 +2,7 @@
 
 How ReadableMusic works now, and why. [history.md](history.md) tells how it got here,
 round by round; [open-issues.md](open-issues.md) lists what is still wrong;
-[deployment.md](deployment.md) covers the server.
+[deployment.md](deployment.md) covers the server; `CLAUDE.md` says how work on it is done.
 
 ## Scope
 
@@ -255,10 +255,10 @@ ElementTree or as text.
   `measure_docker.sh` (a running server or a container), `compare_scores.py` (two
   MusicXML results of one score).
 
-## Decisions and lessons
+## Choices
 
-Each task starts with a short research step that questions the tool or approach first
-chosen; the first plan's choices were hypotheses. What was chosen, and what was dropped:
+What was chosen, and what was dropped. Each was a hypothesis, and each task questions the
+ones it touches (see `CLAUDE.md`).
 
 - **Audiveris** for recognition: the only free engine that reads whole multi-staff pages
   with lyrics into MusicXML (homr, SMT and LEGATO read simpler music). It is reliable on
@@ -280,215 +280,103 @@ chosen; the first plan's choices were hypotheses. What was chosen, and what was 
   and never required.
 - **Both readers, not Claude alone** (measured 2026-12-01 on האדון הרופא, a clean printed
   scan; see history.md): Claude without Audiveris's draft got 86% of the notes right system
-  by system and 91% page by page, with the draft 98%, Audiveris alone 83%. They are good at
-  different things: Claude's rhythms and words were nearly all right without the draft, its
-  pitches a step off over whole staves; Audiveris measures pitches and misses rhythms, ties
-  and words. So on scans with a key, work on Audiveris's rhythms and words is wasted, and
-  its pitches are worth weighing better against Claude's.
-- **Claude and Audiveris in turn** (round 10, the owner's idea of a ping-pong between them):
-  Claude counts what Audiveris should find, and a page Audiveris read short is changed and
-  read again. A bounded loop, not open recursion: Audiveris reads the same image the same
-  way every time, so each turn needs a change to the page that is known to help, and
-  Claude counts differently from run to run, so the loop stops after one second reading.
+  by system and 91% page by page, with the draft 98%, Audiveris alone 83%. Claude's rhythms
+  and words were nearly all right without the draft, its pitches a step off over whole
+  staves; Audiveris measures pitches and misses rhythms, ties and words. So on scans with a
+  key, work on Audiveris's rhythms and words is wasted, and its pitches are worth weighing
+  against Claude's.
+- **Claude and Audiveris in turn** (round 10, the owner's idea): Claude counts what
+  Audiveris should find, and a page Audiveris read short is changed and read again, once.
+  Audiveris reads the same image the same way every time, so each turn needs a change to
+  the page that is known to help.
+- **On a notation program's PDF, Claude reads only the measures that do not add up**, for at
+  most 20 cents a song: cheap, and a measure that adds up is never looked at (see
+  open-issues.md).
 - **Dropped:** evening out the light of a photo (it made Audiveris fail and changed no
   notes); Audiveris's own chord symbols (few and often wrong); a stop based on pixel counts
-  alone (a sharp photo of handwriting reads worse than a blurred print scan); higher
-  effort for Claude on handwriting.
+  alone; higher effort for Claude on handwriting (it read worse, at more cost).
 - **Hosting:** Railway Hobby, billed by use, with a $10 hard limit; see
   [deployment.md](deployment.md).
 
-Lessons from the rounds (newest last):
+## Principles
 
-- **A mistake that can be seen should be caught by the app** (round 9). Read by eye, every
-  wrong note of Agni Parthene was known, but listed instead of asking why Claude's reading
-  had not caught them: it had not run (a part on two staves). Made to run, it got all 67
-  measures right. Correcting the output by hand fixes nothing for the next upload.
-- **Read the log of a run** (round 9): the reason Claude's reading did not run was in the
-  log, which `eval/samples.py` threw away; it now writes `log.txt` beside the PDF.
-- **Structure from Audiveris, details from Claude** (round 9). Claude can only correct the
-  systems Audiveris finds, so a lost system or barline must be mended in Audiveris's
-  reading; dots, accidentals and stray marks are better left to Claude. Audiveris's
-  reading flips with small changes to the image, so tuning the image against one page's
-  notes chases noise: seven tries of line firming won and lost different notes each time.
-- **Check the measure count first** (round 9): the output of 7 Nov had lost 11 of 67 bars
-  and nobody noticed; notes compared bar by bar are worth little while bars are missing.
-- **Write the original down before tuning** (round 9): with the original's notes as text,
-  each try was scored in a minute, where reading the PDF by eye took many.
-- **A second reading needs a known cause** (round 10). Claude's count says where Audiveris
-  read short, not why. The chorale's missing barline was found by Audiveris and put inside
-  a measure, so drawing it again would have changed nothing; the project file (`.omr`)
-  showed that before any run was spent.
-- **Test a safety net by taking away the fix it backs up** (round 10): with line firming
-  switched off, Agni Parthene lost its system again, and the count had to bring it back,
-  which it did. A known answer showed the loop working on a real case at the cost of one
-  run.
-- **A guard against noise drops real things too; list what it drops on every sample**
-  (round 10). Since round 6, endings were kept only where every part had them, against
-  Audiveris's stray brackets; that also dropped the real endings of four songs, printed
-  over the top staff only. The saved readings of all samples showed both kinds in a minute.
-- **Pick the test page by where the step will act** (round 11). Page 1 of Lida Rose had
-  no measure that did not add up, so the run spent 11 cents and tested nothing; the saved
-  reading would have shown that for free. All My Loving, asked for next, is a scan, where
-  the step never runs. Before a run, check on the saved readings that the change touches
-  the song and the page.
-- **Under a cap, read every case once before reading any twice** (round 11). Claude's
-  second look at Fair Phyllis's bars 12–14 used the money that bar 9, the bar the owner had
-  reported, needed.
-- **Judge a disputed note at full zoom** (round 11). At page size the soprano's "but" in
-  Fair Phyllis bar 12 looked level with the alto's, and Claude's reading looked a beat
-  late; at ten times, the soprano's rest was a whole rest and Claude was right.
-- **A gap seen in one song is worth looking for in all** (round 12). The owner reported the
-  missing words of one system of Irish Blessing; the replay of the saved readings found
-  the same gap on 9 of 16 samples, 1,538 syllables, whole lines of some. A fix for the
-  reported case is checked on every sample before any paid run.
-- **A large count is not a sign of noise: draw it on the page** (round 12). 689 syllables
-  added to Michtav le-achi and items like "k", "li" and "pr" in Hurricane looked like
-  garbage; drawn as boxes on the pages they were the vocal percussion and the PDF's own
-  syllables, all printed and all missing from the output.
-- **What was dropped because unchecked is worth checking** (round 12). Audiveris's slurs on
-  notation PDFs had been dropped since phase 1, not because they were wrong but because
-  nobody had compared them with the originals; compared with the PDFs' curves, most were
-  right, and the curves told which were not.
-- **A check must say what it skipped** (tidy-up, 2026-11-29). For three rounds the replay
-  passed over three samples without a word, and "all samples identical" meant 16 of 19.
-  Count the results against the inputs.
-- **Only a real run finds some bugs** (tidy-up). The replay starts from readings that once
-  worked. Two pages of every sample run with Claude showed three bugs; one of them had kept
-  Claude from every notation PDF with a percussion staff since round 11.
-- **One failure should cost one piece** (tidy-up). Where a step makes many paid requests, a
-  failed one loses its own system, not the systems already paid for.
-- **Keep paid answers, named by their request** (tidy-up). They make every later check of
-  the steps after Claude free, and show at once when a change alters what is asked.
-- **Stop before paying** (tidy-up). A check that can end a run comes before the first
-  request that costs money; the count of systems used to start before anything had looked
-  for staff lines.
-- **Before moving code the replay does not run, write its test, and run it on the old code
-  too** (tidy-up). Splitting the pipeline moved the stop for poor images and Audiveris's
-  second attempt, which no replay reaches. The second was noticed only after the split.
-- **A run that ends well is not a right score: look at a page** (tidy-up). Eight songs ran
-  without an error and replayed the same, bar counts right, and the first page opened
-  beside its original had 23 wrong A♯s. A kept answer replays its mistakes faithfully.
-- **Compare Claude's answer with what is already agreed** (tidy-up). The key was settled
-  three times over, and nothing held the answer's accidentals against it. A short script
-  over the kept answers of all songs showed in seconds that it happened in this song only;
-  in the next run, with the check in, it happened in two other systems of it.
-- **Never drop part of an answer without a word** (tidy-up). A bar was lost because its
-  number was not in the draft, and neither the log nor any check said so; only the count of
-  the bars (16 for 17) did.
-- **Measure a doubt about the whole approach, with the rule set beforehand** (2026-12-01).
-  Whether Claude needs Audiveris at all had been argued from impressions; $1.73 and a song
-  already read bar by bar settled it, and the limits that decide were written down before
-  the run. Where other readings agree against the answer key, look at the page again: they
-  were wrong all three times, but it was the key that had to be proved.
-- **Score each step, not only the result** (round 13). With the notes of one song checked,
-  Claude's answer had 13 wrong and the output 22: nine were added by the steps after it,
-  which nobody had suspected. A song read whole gives an answer key that scores every step
-  for nothing.
-- **Try a fix on every sample, however narrow it looks** (round 13). Counting tied notes once
-  put one song's bar right and two right bars of another wrong; the replay of all samples
-  showed it in two minutes.
-- **Two readers that differ are worth more than either: ask about the difference** (round
-  13). Rules for which of them to believe (a step apart, fewer clashes, one voice) were
-  right and wrong by turns for seven rounds. Shown the place enlarged, with both readings
-  and no word on whose they are, Claude judged all 45 right, in print and by hand.
-- **Look at what a paid request will show before sending it** (round 13). The list of places
-  held two chords tied in from the bar before, whose flat is not printed in their own: the
-  cut-out would have led Claude to a wrong "correction".
-- **Run a rule on every song before proposing it** (round 14). A count over the 19 outputs
-  showed in a minute which rule changed what, and one wrong change among thirty; the rule
-  that made it was replaced before any code was written.
-- **Say what a sample is before drawing on it** (round 14). Ave verum corpus was taken for a
-  scan because the app treats it as one; its clean reading proves nothing of scans.
-- **Add up the figures of a report** (tidy-up). "12 songs whole, 8 to run again" was
-  reported for 19 songs, one counted on both sides, until the write-up recounted them from
-  the logs.
+What the rounds taught, as rules for the next. The round in brackets is where the story is
+told in [history.md](history.md). The routine and checklist that apply them are in
+`CLAUDE.md`.
 
-- **New files teach more than known ones** (round 15). Five pages never seen before showed
-  seven faults in an hour for $1.50: a tempo mark as a box, a staff without its clef, names
-  that Claude had read and nobody used. Add an unseen page to every round.
-- **A threshold belongs to the reader it was measured with** (round 15). 7 pixels between
-  staff lines is what Audiveris needs; it also stopped two pages of 4.4 that Claude read with
-  0 and 4 notes wrong of 180 and 150, and let pass one of 6 that it read worse. When a step
-  gets a new reader, measure its limits again.
-- **A check must know the good reasons for what it finds** (round 15). Siyahamba's bar 5 is
-  cut in two by a system break; the check that every bar adds up had Claude pad both halves,
-  where its first answer was right. Before asking for a correction, ask what else would
-  explain the find.
-- **Use what is already known before asking for more** (round 15). The part names were in an
-  answer paid for since round 7.
-- **One step's sign is another's signal** (round 15). Giving a hidden voice its clef early
-  told a later step that the first system shows it, and the solo of another song moved an
-  octave. Changes that only tidy the output belong at the very end.
-- **Look at the print, not only at the file** (rounds 14 and 15). The tempo marks were right
-  in the MusicXML and black boxes on the page.
-- **Read a song's open issues against its output before reporting them** (round 16). Two
-  lines had been put right by later runs and were still listed: אתה הצבת's E flats, right
-  since 2026-11-29, and Siyahamba's comparison, made in round 15.
-- **Prove a saving before paying on it** (round 17). Pages 1-3 were run to reuse the kept
-  answers of pages 1-2; none was reused, as a third page changed every request, and the
-  first song cost $1.47 for an expected $0.50. A run with the API cut off shows for free
-  which requests would be reused.
-- **Each step may lean on page 1 without saying so** (round 17). A page from the middle has
-  no title, no full part names, no meter and does not start at bar 1. Without a title a
-  notation program's PDF was taken for a scan; without a meter no note was beamed; without
-  names men's staves were called Soprano and Alto. Try a page from the middle when a step
-  takes something from the first page.
-- **Carry a fact only to what it describes** (round 17). Page 1's clefs are those of its first
-  system's staves; given to page 3's, where a solo staff comes first (Michtav le-achi), they
-  put the solo an octave high and the alto an octave low.
-- **Keep what was paid for** (round 17). A test tool that emptied its folder before each run
-  deleted, on a run that sent nothing, the answers paid for on five pages ($0.56). A folder
-  is cleared only of what can be made again for free.
+### Finding faults
 
-## A checklist, from the lessons
+- **Structure first, then notes** (round 9). Count the bars before comparing notes: an
+  output once lost 11 of 67 bars unnoticed. Structure is mended in Audiveris's reading,
+  since Claude corrects only the systems and barlines Audiveris found; dots, accidentals and
+  stray marks are better left to Claude.
+- **Look at the printed page beside the original** (tidy-up, rounds 14 and 15). A run that
+  ends without an error, or replays the same, is not a right score: a kept answer replays
+  its mistakes, and marks right in the MusicXML came out as black boxes in print.
+- **New pages teach more than known ones** (rounds 15 and 17). Every round tries a page not
+  seen before; and where a step takes something from the first page (title, names, meter,
+  bar numbers), a page from the middle too.
+- **Say what a sample is before drawing on it** (round 14): a notation program's PDF, a
+  drawn PDF, a scan, a photo, a preview. A clean reading of a drawn PDF proves nothing of
+  scans.
 
-Read at the start of each round; the lessons above say why.
+### Finding the cause
 
-Before choosing what to fix:
-- Is it one song's fault or a kind? Count it over all outputs; a rule that would change
-  anything wrongly is replaced before it is written.
-- Trace it to the step that made it, and score that step: Audiveris, Claude's answer, or ours
-  after it.
-- Is the answer already known (a kept answer, the first page, the other reader)?
-- What else would explain it? Is a check asking for a wrong correction?
-- Say what the sample is (scan, drawn PDF, text PDF, photo, preview) before drawing on it.
+- **Score each step, not only the result** (rounds 9 and 13). The original written down as
+  text is an answer key that scores every step in a minute; with one, nine of a song's 22
+  wrong notes turned out to be added by our own steps after Claude's answer. Where the
+  other readings agree against the key, the key is looked at again (2026-12-01).
+- **One song's fault or a kind?** (round 12). A gap seen in one song is looked for in all
+  (one system's missing words were 1,538 syllables over 9 samples); a large count is drawn
+  on the page before it is called noise.
+- **A check must know the good reasons for what it finds** (rounds 10 and 15). A guard
+  against noise drops real things too: list what it drops on every sample. A bar cut in two
+  by a system break is short and right. What was dropped because nobody checked it is
+  worth checking (round 12: Audiveris's slurs, mostly right).
+- **A retry needs a known cause** (rounds 9 and 10). Reading a page again helps only where a
+  change to it is known to help; the project file (`.omr`) shows that before a run is spent.
+  Audiveris's reading flips with small changes to the image, so tuning the image against one
+  page's notes chases noise.
+- **Use what is already known before asking for more** (tidy-up, rounds 13 and 15): a kept
+  answer, the first page, the other reader; and Claude's answer is held against what is
+  already agreed (the key, settled three times). Where two readers differ, ask about the
+  difference, showing both readings blind: Claude judged all 45 such places right, where
+  rules for which reader to believe were right and wrong by turns.
+- **Carry a fact only to what it describes** (rounds 15 and 17). Page 1's clefs belong to
+  its first system's staves, not to page 3's; a mark that only tidies the output, given
+  early, misleads a later step, so such changes go at the very end.
 
-Before paying:
-- Everything that can be learned from kept answers and replays comes first.
-- A saving counted on, such as answers used again, is shown first by a run that sends
-  nothing (`--dry`). It counts the first requests, not those their answers lead to (a
-  second look, a comparison).
-- Nothing paid for is deleted: a run clears its folder of what it makes again for free, and
-  keeps Claude's answers.
-- Look at what the request will show, and at what would be lost if it fails.
-- Set beforehand the result that decides, and the one that rejects.
+### Building
 
-Before committing:
-- Every sample replayed, every change listed and each explained; what was skipped counted.
-- The printed page looked at, beside the original, for each kind of change.
-- A failure in the new step leaves everything else as it was; nothing is dropped in silence.
+- **Never drop part of an answer in silence** (tidy-up). What is left out is logged; a
+  failed paid request loses its own piece, not what was already paid for; a check says what
+  it skipped.
+- **A threshold belongs to the reader it was measured with** (round 15). When a step gets a
+  new reader, measure its limits again.
+- **Before moving code the replay does not run, write its test and run it on the old code**
+  (tidy-up).
 
-After a round:
-- Figures added up; what was not checked said; the lesson written here as a rule for next
-  time, not as a story; an unseen page tried.
-- The open issues of each song compared read against its output, and the stale ones taken
-  out.
-- A page from the middle of a song tried as well as its first.
+### Testing
 
-## How work is done
+- **Every rule on every sample before it is proposed** (rounds 11, 13 and 14). The replay
+  of the kept readings shows in minutes what a rule changes, right and wrong; pick a paid
+  test page by where the step will act.
+- **Only a real run finds some bugs** (tidy-up): the replay starts from readings that once
+  worked.
+- **Test a safety net by taking away the fix it backs up** (round 10).
 
-- The user reviews a converted song bar by bar against the original and reports each
-  mistake. Each is traced to Audiveris's raw reading (the `.mxl` and `.omr` in
-  `work/samples/<song>/work/`) or to a later step, and fixed where it arises; only that
-  sample is run and regenerated, and each automatic correction is checked against the
-  original around it.
-- Files for the user go in `work/samples/<song>/`; scratch work stays elsewhere.
-- Each run's files are named for what they hold (`<song> - page 1`, `<song> - 2 חמשות`), and
-  code and people pick a file by its name, matching the input it came from, never by which
-  comes first: the replay skipped three samples that way until 2026-11-29.
-- Each round is written up as a new section at the end of [history.md](history.md), and
-  this file and [open-issues.md](open-issues.md) are brought up to date with it; what the
-  round taught goes into the lessons above, always.
-- After a run, its `log.txt` shows which steps ran, and why others did not.
-- A push to `master` redeploys the site and loses running jobs, so pushes wait until
-  nobody is converting.
+### Paying
+
+- **Stop before paying** (tidy-up): a check that can end a run comes before the first
+  request that costs money.
+- **Prove a saving before counting on it** (round 17), with a run that sends nothing; and
+  set beforehand the result that decides (2026-12-01).
+- **Keep what was paid for** (tidy-up, round 17). Answers are kept by their request, which
+  makes later checks free; a test tool that emptied its folder once deleted $0.56 of them.
+- **Under a cap, read every case once before any twice** (round 11).
+- **Judge a disputed note at full zoom** (round 11).
+
+### Reporting
+
+- **Add up the figures, and say what was not checked** (tidy-up).
+- **Read a song's open issues against its output before reporting them** (round 16).
