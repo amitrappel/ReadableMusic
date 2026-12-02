@@ -238,6 +238,14 @@ ElementTree or as text.
   Claude, from the `.mxl` as Claude left it. It does not run the check before paying more
   (step 8) nor Audiveris's second attempt without blank pages (step 4), which have unit
   tests of their own.
+- `uv run --env-file .env python eval/later.py [--dry] [name ...]`: a later page of a sample
+  (`samples/page-3/<sample> - page 3.pdf`) as the run of its first pages left the song, into
+  `work/samples/<sample> - page 3, after pages 1-2/`: the earlier run tells whether the PDF
+  is a notation program's, gives its credits, Claude's reading of the first page in place
+  of a new one, the last meter and the part names, and the bars go on from its last. The
+  answers a run of the page alone kept are used again; `--dry` sends nothing and says which
+  requests would be sent. The app does none of this: an upload is a song of its own (the
+  owner's choice, 2026-12-02).
 - `uv run python eval/build_set.py 6` then `uv run python eval/run.py`: six Bach chorales
   from music21 with known answers, rendered as four staves, as two shared staves, and as
   bad scans; scores notes (F1) and lyrics. Last measured in round 5 (notes/lyrics: satb
@@ -440,6 +448,8 @@ Before choosing what to fix:
 
 Before paying:
 - Everything that can be learned from kept answers and replays comes first.
+- A saving counted on, such as answers used again, is shown first by a run that sends
+  nothing (`--dry`).
 - Look at what the request will show, and at what would be lost if it fails.
 - Set beforehand the result that decides, and the one that rejects.
 

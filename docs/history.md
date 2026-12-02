@@ -1572,3 +1572,24 @@ were run as page 3 alone ($2.46), as a page photographed on its own would be. $3
 Faults of a kind, by page: no meter at the start on all twelve; bars from 1 on all twelve;
 not one beam on seven; read as a scan on five of ten notation-program PDFs; wrong names on
 six. These are listed under "A page from the middle of a song" in the open issues.
+
+### Later pages, as the first ones left the song (step 22)
+
+The owner's guidance: what the first page taught saves work and money on the pages after
+it. Most faults of the lone page 3 were ones page 1 answers, and about $1.45 of the $2.46
+went to asking again what page 1 told. `eval/later.py` (the test tools only) runs page 3
+with what the run of pages 1-2 knew. Run without sending anything, on the twelve:
+
+- the bars go on from pages 1-2 and match the printed numbers on every page (31, 18, 13,
+  29, 37 ...); every page has its meter, and the beams came back;
+- the part names are those of pages 1-2 on all twelve (Tenor 1, Tenor 2, Bass 1, Bass 2 on
+  All My Loving; Male Solo, Female Solo on You Will Be Found);
+- the five notation-program PDFs taken for scans are read as what they are, with page 1's
+  credits; no first-page request is sent;
+- 31 answers kept by the runs of the page alone were used again; 9 requests are new, for
+  the measures that, with a meter, no longer add up, which a run of the whole song sends.
+
+A fault of the whole upload was mended in the app: words between two systems that hide a
+staff were given to both (האדון הרופא, pages 1-3: an "A" and a segno on bar 2's bass); the
+rule now compares the staves each system shows. 1 unit test more (192); the replay of the
+22 samples changed nothing.

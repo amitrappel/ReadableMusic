@@ -145,7 +145,10 @@ Where an item names a sample, it was seen there.
 
 ## A page from the middle of a song (round 17)
 
-Page 3 of twelve songs, run alone:
+Page 3 of twelve songs, run alone. An upload is a song of its own (the owner's choice,
+2026-12-02), so a lone page from the middle keeps these faults; to test later pages,
+`eval/later.py` runs them as the first pages left the song, which takes all but the last
+two items away.
 
 - **Taken for a scan:** a notation program's PDF counts as one only where its text holds a
   credit, so a page without a title is read as a scan (five of ten: Hurricane, Michtav
