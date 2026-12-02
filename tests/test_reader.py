@@ -53,6 +53,22 @@ def test_words_seen_by_two_systems_are_printed_once():
     assert [len(m.findall("direction")) for m in parts[0].findall("measure")] == [0, 1]
 
 
+def test_words_between_systems_that_hide_a_staff_are_printed_once():
+    # האדון הרופא, pages 1-3: the staves of page 3's solo are hidden in the systems before, so
+    # the "A" over the second system is above its staff 2, not 1, and below the first's staff 3.
+    hidden = "<staff-details print-object='no'/>"
+    parts = [ET.fromstring(f"<part id='P{p}'>" + "".join(
+        f"<measure number='{k}'><attributes><divisions>24</divisions>{hidden if p == 1 else ''}</attributes>"
+        f"{note('G4', 'whole', 96)}</measure>" for k in range(2)) + "</part>") for p in (1, 2, 3)]
+    staves = [{"staff": s, "voices": ["G4 1"]} for s in (1, 2, 3)]
+    answers = [{"measures": [{"number": "0", "staves": staves}], "chords": [], "endings": [],
+                "texts": [{"measure": "0", "quarters": 0, "staff": 3, "above": False, "text": "A"}]},
+               {"measures": [{"number": "1", "staves": staves}], "chords": [], "endings": [],
+                "texts": [{"measure": "1", "quarters": 0, "staff": 2, "above": True, "text": "A"}]}]
+    apply(parts, [[0], [1]], answers, log=lambda m: None)
+    assert [[len(m.findall("direction")) for m in part.findall("measure")] for part in parts] == [[0, 0], [0, 1], [0, 0]]
+
+
 def test_chord_symbols_keep_their_printed_spelling():
     symbol = chord_symbol("B♭m7/A♭")
     assert (symbol.root().name, symbol.bass().name, symbol.chordKindStr) == ("B-", "A-", "m7")

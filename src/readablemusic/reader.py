@@ -879,14 +879,20 @@ def apply(parts: list[ET.Element], systems: list[list[int]], answers: list[dict 
                 if (end, stop) > (k, q):
                     texts.setdefault((w["staff"] - 1, k), []).append((q, wedge(w["kind"])))
                     texts.setdefault((w["staff"] - 1, end), []).append((stop, wedge("stop")))
+    visible, follows = [shown(p) for p in parts], {}  # (part, last measure of a system) -> the part that goes on
+
+    def staves_shown(k: int) -> list[int]:
+        return [p + 1 for p, v in enumerate(visible) if k < len(v) and v[k]] or list(range(1, len(parts) + 1))
     for s, k, q, staff, above, text in found:
-        # Words between two systems, which both images show, are the lower system's.
-        if not above and staff == len(parts) and any(s2 == s + 1 and a2 and st2 == 1 and t2.casefold() == text.casefold()
-                                                     for s2, _, _, st2, a2, t2 in found):
+        # Words between two systems, which both images show, are the lower system's: below the
+        # lowest staff the upper system shows, above the highest the lower one shows (a system
+        # may hide staves: האדון הרופא's "A" and segno, pages 1-3).
+        if not above and staff == staves_shown(k)[-1] and any(
+                s2 == s + 1 and a2 and st2 == staves_shown(k2)[0] and t2.casefold() == text.casefold()
+                for s2, k2, _, st2, a2, t2 in found):
             continue
         texts.setdefault((staff - 1, k), []).append((q, direction(text, above)))
     # Audiveris can have a staff in another of its parts from one system to the next.
-    visible, follows = [shown(p) for p in parts], {}  # (part, last measure of a system) -> the part that goes on
     for a in systems[:-1]:
         at, _, bars = moved[a[-1]]
         k = at + bars - 1
