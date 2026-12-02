@@ -146,7 +146,10 @@ harm: the score then stays as Audiveris read it.
   taken for right: Claude sees the staff of that measure enlarged and says which of two
   readings it shows, A or B, not knowing which is its own (`disputes.py`); where neither is,
   it writes the notes it sees, which are taken where they are as many notes and differ from
-  both. The same is asked
+  both. Where the two readings' rhythms part (the draft's C in triplets beside Claude's B in
+  eighths), the notes of each of Claude's voices are matched in order with the draft's, a
+  step or two apart, and a pair of other pitches is asked about the same way (step 23). The
+  same is asked
   where a note with an accidental the key lacks ends a measure and the next begins on its
   line or space without one: a tie may be missed; where it is, a slur Claude read on the
   same curve is dropped. A note tied to one before it keeps that note's alteration, and is

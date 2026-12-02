@@ -1654,3 +1654,28 @@ Against the outputs before, every change listed:
 The rest of the 22 did not change. Claude gave no "neither" with notes in these songs. The
 four new mistakes in songs read right before are of the kind open-issues.md lists: notes both
 readers have wrong, or only Claude has. 8 unit tests more (200).
+
+## Step 23: notes matched in order where the rhythms part (2026-12-02)
+
+The wrong notes that no check had looked at, after step 19, were of four kinds: the draft has
+the note but its rhythm parted from Claude's, so no place was made (Imagine bar 4, All My
+Loving page 3 bar 8); the draft has no note there (Siyahamba bar 2, All My Loving page 3 bar
+2); a place asked and judged wrong (האדון הרופא bar 28, a natural placed on the wrong of two
+heads); both readers wrong alike (none seen). The first is the cheapest: on each staff of a
+measure, each of Claude's voices is now matched in order with the draft's voice that pairs
+most of its notes, a pair being as many notes each at most two staff steps from the other,
+and a pair of other pitches is a place like the others.
+
+A prototype over the kept readings of the 22 samples, sending nothing, counted 51 places
+more, in 6 songs. `replay.py --send` asked those songs again: $0.59 (estimate $1.30), 8
+notes changed:
+
+| Song | Changed | Checked |
+|---|---|---|
+| Imagine | bar 4, the tenor's C for B three times | right, as bar 2 and the draft; the fourth B had nothing to pair with |
+| Poor Wayfaring Stranger | bar 2, the bass's F for G; bar 7, the alto's D for E | right (a third, two lines apart; a step above the C sharp after it) |
+| All Star | four places where neither reading was right, Claude's own seen notes taken: bar 0 the lead's A, bar 5 E+G, bar 12 B flat and G sharp | bar 0 and 5 likely right (the D chord; the chord at the top of the staff), bar 12 the flat seen, the G sharp not checkable at 6 pixels |
+
+None made a right note wrong; where Claude's own reading was right it kept it (Imagine bar 3).
+The other 19 samples did not change. 2 unit tests more (201); one test changed, as the rule
+does: where the draft's rhythm leaves Claude's, its notes in order now say something.

@@ -30,9 +30,20 @@ def test_other_pitches_at_the_same_time_or_in_the_same_order_are_found():
     places = find(read, drafted, FLATS, {1, 2})
     assert [(p.measure, p.staff, p.ours, p.theirs) for p in places] == [
         (1, 1, ["Ab4", "C5", "Eb5"], ["G4", "C5", "Eb5"]), (2, 1, ["Ab3"], ["C4"]), (2, 1, ["Ab3"], ["C4"])]
-    # Where the draft has left Claude's rhythm before, or has fewer notes, it says nothing of the pitch.
+    # Where the draft has left Claude's rhythm, its notes in order still say something of the
+    # pitch (step 23); a chord of other notes than Claude's says nothing.
     read = reading(m1s1=["C4 8, D4 8, E4 4, F4 2"], m2s1=["C4+E4 1"])
-    assert find(read, draft(m1s1=["C4 16, D4 16, E4 4, G4 4, A4 4"], m2s1=["C4 1"]), FLATS, {1, 2}) == []
+    places = find(read, draft(m1s1=["C4 16, D4 16, E4 4, G4 4, A4 4"], m2s1=["C4 1"]), FLATS, {1, 2})
+    assert [(p.measure, p.ours, p.theirs) for p in places] == [(1, ["F4"], ["G4"])]
+
+
+def test_where_the_rhythms_part_the_notes_are_matched_in_order():
+    # Imagine, bar 4: the draft's C in triplets beside Claude's B in eighths, the G both read.
+    read = reading(m1s1=["B3 8, G3 8, B3 8, G3 8, B3 2"])
+    places = find(read, draft(m1s1=["C4 8t, G3 8t, C4 8t, G3 4, C4 2"]), FLATS, {1})
+    assert [(p.ours, p.theirs) for p in places] == [(["B3"], ["C4"])] * 3
+    # Not a note read an octave or a fifth away: that is another note, not the same misread.
+    assert find(reading(m1s1=["G3 8, B3 8, B3 2."]), draft(m1s1=["G3 8t, B4 8t, E4 8t, F4 2."]), FLATS, {1}) == []
 
 
 def test_a_flat_before_the_barline_and_none_after_it_may_be_a_tie():

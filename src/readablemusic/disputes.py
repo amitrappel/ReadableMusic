@@ -24,6 +24,7 @@ from .musicxml import key_alters, shown
 from .notation import DENOMINATOR, PITCH, spelled, staff_step, sung, tied_pitches, timed
 
 ZOOM = 3.0  # the cut-outs are enlarged at most this much
+NEAR = 2  # staff steps between two readings of one head; farther, they are not the same note
 BESIDE, ABOVE = 2, 5  # interlines of page kept at the sides of a measure, and above and below its staff
 AT_ONCE = 12  # cut-outs in a request
 
@@ -125,13 +126,19 @@ def curves(read: dict, ends: set[int]) -> int:
 def find(read: dict, drafted: dict, fifths: list[list[int]], ends: set[int]) -> list[Place]:
     """The places to look at again: where Claude's reading (read) and the draft (drafted: measure
     -> staff -> voices) have as many notes at the same time, or in the same order on a staff
-    of one voice, of other pitches; and where a note that the key signature does not have ends
-    a measure, untied, and the next begins on its line or space without its accidental. A note tied to one before goes with it, and is not looked at itself:
-    its accidental is not printed. fifths: each part's key signature in each measure."""
+    of one voice, of other pitches; where their rhythms part, the notes of each of Claude's
+    voices matched in order with the draft's, a step or two apart (step 23: Imagine, bar 4,
+    the draft's C in triplets beside Claude's B in eighths); and where a note that the key
+    signature does not have ends a measure, untied, and the next begins on its line or space
+    without its accidental. A note tied to one before goes with it, and is not looked at
+    itself: its accidental is not printed. fifths: each part's key signature in each measure."""
     out, tied = [], _tied(read, ends)
+    held = {id(b) for b in tied.values()}
     for k in sorted(read):
         for s, voices in sorted(read[k][1].items()):
-            out += _pitches(k, s, voices, drafted.get(k, {}).get(s, []), tied)
+            here = _pitches(k, s, voices, drafted.get(k, {}).get(s, []), tied)
+            asked = {id(ev) for place in here for ev in place.events}
+            out += here + _by_order(k, s, voices, drafted.get(k, {}).get(s, []), asked | held, tied)
             if k + 1 in read and k not in ends:
                 out += _ties(k, s, voices, read[k + 1][1].get(s, []), key_alters(fifths[s - 1][k]))
     return out
@@ -180,6 +187,56 @@ def _pitches(k: int, s: int, ours: list[list[dict]], theirs: list[list[dict]], t
             mine, other = group[0]["pitches"], d["pitches"]
             if not seen & {id(ev) for ev in group} and id(group[0]) not in held and len(mine) == len(other)                     and set(mine) != set(other):
                 out.append(Place(k, s, _with_ties(group, tied), _ordered(mine), _ordered(other)))
+    return out
+
+
+def _near(a: list[str], b: list[str]) -> int | None:
+    """How many staff steps two chords of as many notes are apart, note by note from the
+    lowest; None where they are not as many, or a note is farther than NEAR."""
+    if len(a) != len(b):
+        return None
+    steps = [abs(staff_step(x) - staff_step(y)) for x, y in zip(_ordered(a), _ordered(b))]
+    return None if max(steps) > NEAR else sum(steps)
+
+
+def _matched(ours: list[dict], theirs: list[dict]) -> list[tuple[dict, dict]]:
+    """Events of two voices paired in order, with the fewest left out and the nearest pitches:
+    a pair costs half its steps, an event left out one."""
+    n, m = len(ours), len(theirs)
+    best = [[0.0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if i or j:
+                near = _near(ours[i - 1]["pitches"], theirs[j - 1]["pitches"]) if i and j else None
+                options = ([best[i - 1][j] + 1] if i else []) + ([best[i][j - 1] + 1] if j else [])
+                best[i][j] = min(options + ([best[i - 1][j - 1] + near / 2] if near is not None else []))
+    pairs, i, j = [], n, m
+    while i and j:
+        near = _near(ours[i - 1]["pitches"], theirs[j - 1]["pitches"])
+        if near is not None and best[i][j] == best[i - 1][j - 1] + near / 2:
+            pairs.append((ours[i - 1], theirs[j - 1]))
+            i, j = i - 1, j - 1
+        elif best[i][j] == best[i - 1][j] + 1:
+            i -= 1
+        else:
+            j -= 1
+    return pairs[::-1]
+
+
+def _by_order(k: int, s: int, ours: list[list[dict]], theirs: list[list[dict]], skip: set[int],
+              tied: dict[int, dict]) -> list[Place]:
+    """Places where each of Claude's voices, matched in order with the draft's voice that pairs
+    most of its notes, has other pitches; events in skip are left (asked already, or tied in)."""
+    drafts = [[ev for ev in v if ev["pitches"]] for v in theirs]
+    out = []
+    for v in ours:
+        mine = [ev for ev in v if ev["pitches"]]
+        if not mine or not any(drafts):
+            continue
+        for a, b in max((_matched(mine, d) for d in drafts if d), key=len):
+            if id(a) not in skip and set(a["pitches"]) != set(b["pitches"]):
+                out.append(Place(k, s, _with_ties([a], tied), _ordered(a["pitches"]), _ordered(b["pitches"])))
+                skip.add(id(a))
     return out
 
 

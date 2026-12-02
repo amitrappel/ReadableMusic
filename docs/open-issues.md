@@ -14,8 +14,8 @@ Left over:
 - **Somethin' Stupid's voices** are in octave treble now, but named Mezzo-soprano and
   Soprano: on a notation program's PDF the first page's clefs are applied after the parts
   are named from their range.
-- **"Neither" with what Claude sees** was not yet given on a real page (no such answer in
-  the ten scans read again).
+- **"Neither" with what Claude sees** was first given on All Star (step 23: four places, two
+  of them checked right, two not checkable at 6 pixels a staff space).
 - **Falls** (האדון הרופא, bar 17) are not asked for.
 - **New readings, new mistakes:** the ten scans read again have mistakes the readings before
   did not, where both readers agree or only Claude has the note: האדון הרופא bar 28 (E for
@@ -105,9 +105,13 @@ Left over:
 ## Scans, photos and handwriting (Claude)
 
 - **Notes both readers have wrong, or only Claude has,** are not looked at again: where the
-  draft has no note to set against Claude's (All My Loving, page 3, bars 2 and 8), or has the
-  same wrong one (Imagine, bar 4), or its rhythm has left Claude's. Ties over a system break
-  are not looked at either.
+  draft has no note to set against Claude's (Siyahamba, bar 2: the bass's A for C; All My
+  Loving, page 3, bar 2; Imagine, bar 4: the tenor's last B), or has the same wrong one.
+  Where the rhythms part, the notes are matched in order since step 23. Ties over a system
+  break are not looked at either.
+- **A disputed place judged wrong** (האדון הרופא, bar 28): of two heads a second apart, side
+  by side, with one natural printed for the upper (F, after an F flat), Claude placed the
+  natural at the lower and chose E natural; the first wrong judgment in 46 such places.
 - **A measure Claude writes that the draft lacks** goes after the measure before it
   (`reader.join_extra`), but is still left out, with a line in the log, where it or the
   measure before is not whole bars or a measure of the draft is not in the answer. In such
