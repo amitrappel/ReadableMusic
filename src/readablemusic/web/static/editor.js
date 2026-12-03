@@ -668,6 +668,7 @@ async function poll() {
       await new Promise(r => setTimeout(r, 5000));
       continue;
     }
+    if (response.status === 401) return location.assign(`/signin?next=${encodeURIComponent(location.pathname)}`);
     if (!response.ok) {
       return showFailure("This conversion is gone",
                          (await response.json().catch(() => ({}))).detail || "Unknown job", false);
@@ -709,7 +710,7 @@ function askAnyway(status) {
     return li;
   }));
   $("poor-cost").textContent = status.cost === null
-    ? "Claude, which reads handwriting and hard photos, reads here only with an access code. "
+    ? "Claude, which reads handwriting and hard photos, is not reading this conversion. "
       + "Reading it anyway gives what recognition alone finds."
     : `Reading it anyway has Claude read the music, at a cost of about $${status.cost.toFixed(2)}.`;
   $("poor").hidden = false;

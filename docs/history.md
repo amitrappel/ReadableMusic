@@ -1820,3 +1820,75 @@ Checked:
 The pipeline's steps did not change, but for the reuse that only a restart sets, so the
 samples were not replayed. Not checked: the volume on Railway itself, which waits for the
 owner to add it (deployment.md, "Setting it up", 6).
+
+## Step 27: accounts, My songs, 10 pages a day (2026-12-03)
+
+First, step 26 on Railway: after the owner added the volume and step 26 was pushed, a job
+converted before the push still opened, so the volume outlived the redeploy; a new
+conversion of one page finished in 20 s and both files downloaded. A job running during a
+restart was seen to start again on this computer only.
+
+Proposed in detail and approved; the owner asked to have two ways of signing in explained.
+Chosen: Google's own page, through Authlib, over Google's sign-in button, which runs
+Google's script on the site's pages, so that Google would see every visit, and depends on
+browser features that keep changing. It costs a client secret on Railway and a click more.
+
+Built:
+- **Sign-in** with a Google account whose email Google has verified; a signed cookie, kept
+  for 30 days after the last visit, whose key is made on the first start and kept on the
+  volume. Authlib checks Google's answer. The access code is gone: Claude reads for every
+  account, and each has a mark that turns it off.
+- **`accounts.db`**, SQLite on the volume (`accounts.py`): the accounts and the jobs each
+  started.
+- **10 pages a day** for each account, from midnight to midnight in Israel. An upload that
+  would pass it is refused, saying how many pages are left. A failure gives the pages
+  back, unless the pages hold no music (the errors shown as they are). Trying again counts
+  them again only where they were given back. Reading a poor page anyway does not count
+  it twice. A restart with no room gives them back.
+- **A job opens only for its account,** checked in `job_dir`, which every route calls;
+  others hear there is no such job. Jobs from before accounts open by their address, as
+  they did. A signed-out visitor is sent to sign in and back.
+- **My songs** (`/songs`): the account's conversions, newest first, by the title last saved
+  or the file uploaded. The job page's menu links to it.
+- **`readablemusic-accounts`**, the owner's command: list; Claude on or off; pages a day;
+  delete, which removes the person and keeps the songs, linked to no one.
+- **The pages' words:** the upload page signed in and out, and the privacy page rewritten
+  for accounts (what is kept, Google's part, the one cookie, deleting an account).
+- `scripts/signin_cookie.py` signs in to a local server without Google, for
+  `try_server.sh` and `measure_docker.sh`.
+
+Found on the way:
+- The proposal said that a used-up Claude key would fail every conversion. Every step that
+  asks Claude catches its errors, and the conversion goes on without it; the proposal
+  had not read where the errors are caught.
+- open-issues.md still said that a redeploy loses every job, which step 26 fixed.
+
+Checked:
+- **Unit tests:** 11 more (219), with a stand-in for Google. They cover:
+  - signing in and coming back to the page asked for, and never to another site;
+  - uploading needs an account, and an unverified email cannot sign in;
+  - a job opens for its account only, and a job from before accounts by its address;
+  - My songs, newest first, by title;
+  - the day's count, with Israel's midnight at 22:00 UTC in December;
+  - pages given back after a crash but not when the pages hold no music, and counted
+    again when tried again;
+  - trying again refused when its pages are no longer left;
+  - reading anyway without a second count, and a restart with no room giving pages back;
+  - Claude's mark;
+  - the command, whose delete voids the cookie, keeps the song, and lets the same person
+    sign in again as a new account without the old songs.
+- **Replay, free:** 22 samples, no differences from step 26.
+- **Locally, free:** a real conversion of one page, signed in with a local cookie, in 27 s.
+  It counted 1 page, was listed in My songs, and a request without the cookie was turned
+  away (401).
+- **In a browser, at 1280 and 390 pixels:**
+  - the upload page signed out (only the sign-in) and signed in (the form, the pages left);
+  - a job page opened signed out went to the sign-in;
+  - My songs, and the job page's menu link to it;
+  - signing out;
+  - nothing scrolled sideways.
+
+Not checked: signing in with Google itself, which needs the owner's Google client
+(deployment.md, "Setting it up", 7) and is tried on the site after the push; the accounts
+command on Railway, which needs the Railway CLI; a real page refused for the day's count
+in a browser (the tests cover it).

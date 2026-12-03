@@ -10,9 +10,17 @@
 <body>
 <main class="narrow">
   <h1>ReadableMusic</h1>
+  <div id="account" class="account" hidden>Signed in as <b id="who"></b>
+    · <a href="/songs">My songs</a>
+    · <form method="post" action="/signout"><button type="submit" class="link">Sign out</button></form></div>
   <p>Turn a scan or PDF of a cappella sheet music into a clean <b>MusicXML</b> file and
     <b>PDF</b>. You can fix the lyrics in your browser before downloading.</p>
-  <form method="post" action="/jobs" enctype="multipart/form-data" id="upload">
+  <section id="signin" hidden>
+    <p><a class="button primary" href="/signin">Sign in with Google</a></p>
+    <p class="small">Signing in keeps your songs together, for you alone. Each account
+      converts 10 pages a day.</p>
+  </section>
+  <form method="post" action="/jobs" enctype="multipart/form-data" id="upload" hidden>
     <label class="drop">
       <input type="file" name="files" id="files" multiple required
              accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,application/pdf,image/*">
@@ -24,18 +32,16 @@
       <span class="small">One photo for each page, in order.</span>
     </p>
     <ol id="pages" class="pages" hidden></ol>
-    <label class="code">Access code, if you have one
-      <input type="password" name="code" id="code" autocomplete="off">
-      <span class="small">With it Claude reads the music too, handwriting and hard photos included.</span></label>
-    <button type="submit">Convert</button>
+    <p id="left" class="small"></p>
+    <button type="submit" id="convert">Convert</button>
   </form>
   <ul class="hints">
-    <li>Printed music only, or handwritten with an access code. Lyrics in English or Hebrew.</li>
+    <li>Printed or handwritten music. Lyrics in English or Hebrew.</li>
     <li>Scan straight, at 300 DPI if you can. To photograph a page, lay it flat, hold the phone
       straight above it so that the whole page fills the picture, and avoid shadows.</li>
-    <li>Processing takes about a minute per page, 30 pages at most.</li>
+    <li>Processing takes about a minute per page.</li>
     <li>Your pages, the result and the corrections you save are kept, and used to improve the
-      conversion (<a href="/privacy">privacy</a>). Keep the result's address to come back to it.</li>
+      conversion (<a href="/privacy">privacy</a>). Your results are under My songs.</li>
     <li>Upload only music you have the right to copy.</li>
   </ul>
   <p class="small">Free and open source (AGPL-3.0):
@@ -87,12 +93,20 @@
       $("photo").value = "";
     });
   } catch (e) {}  // DataTransfer cannot be made here
-  try { $("code").value = localStorage.getItem("code") || ""; } catch (e) {}
-  $("upload").addEventListener("submit", e => {
-    try { localStorage.setItem("code", $("code").value); } catch (e) {}
-    const button = e.target.querySelector("button[type=submit]");
-    button.disabled = true;
-    button.textContent = "Uploading…";
+  // Signed in, the form and the pages left today; signed out, the way to sign in.
+  fetch("/api/me").then(r => r.ok ? r.json() : null).catch(() => null).then(me => {
+    $("signin").hidden = !!me;
+    $("upload").hidden = $("account").hidden = !me;
+    if (!me) return;
+    $("who").textContent = me.name;
+    $("left").textContent = me.left
+      ? `${me.left} of your ${me.pages_a_day} pages a day ${me.left === 1 ? "is" : "are"} left today.`
+      : `You have converted today's ${me.pages_a_day} pages. The count starts again at midnight, Israel time.`;
+    $("convert").disabled = !me.left;
+  });
+  $("upload").addEventListener("submit", () => {
+    $("convert").disabled = true;
+    $("convert").textContent = "Uploading…";
   });
 </script>
 </body>

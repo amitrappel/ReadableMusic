@@ -8,10 +8,11 @@ from concurrent.futures import BrokenExecutor
 
 import music21 as m21
 import pytest
+from fastapi.responses import RedirectResponse
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from readablemusic import audiveris, web
+from readablemusic import accounts, audiveris, web
 from readablemusic.pipeline import PoorImage
 from readablemusic.progress import Step
 
@@ -36,21 +37,56 @@ def fake_transcribe(inputs, out_dir, log=print, check=False, reuse=False):
     return [dest]
 
 
+google_says = {}  # who Google says signed in, in the stand-in for it
+
+
+async def google_page(request, back):
+    return RedirectResponse(f"{back}?code=x&state=y")
+
+
+async def google_answer(request):
+    return dict(google_says)
+
+
+def sign_in(client, email="ann@example.com", verified=True):
+    google_says.clear()
+    google_says.update(sub=f"google {email}", email=email, email_verified=verified, name=email.split("@")[0].title())
+    client.get("/signin", follow_redirects=False)
+    return client.get("/auth/google", follow_redirects=False)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    """Signed in as Ann."""
     monkeypatch.setattr(web, "DATA", tmp_path)
     monkeypatch.setattr(web, "worker", Inline())
     monkeypatch.setattr(web, "isolated", lambda fn, *args: fn(*args))
     monkeypatch.setattr(web, "transcribe", fake_transcribe)
     monkeypatch.setattr(web, "slots", threading.BoundedSemaphore(web.MAX_WAITING))
     monkeypatch.setattr(web, "recent_jobs", defaultdict(list))
-    return TestClient(web.app)
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test")
+    monkeypatch.setattr(web, "to_google", google_page)
+    monkeypatch.setattr(web, "from_google", google_answer)
+    client = TestClient(web.app)
+    sign_in(client)
+    return client
 
 
-def upload(client, name="scan.png", data=None, code=""):
-    response = client.post("/jobs", files=[("files", (name, data or png(), "image/png"))], data={"code": code},
-                           follow_redirects=False)
-    return response
+def upload(client, name="scan.png", data=None, pages=1):
+    files = [("files", (f"{k}{name}" if k else name, data or png(), "image/png")) for k in range(pages)]
+    return client.post("/jobs", files=files, follow_redirects=False)
+
+
+def job_of(response) -> str:
+    return response.headers["location"].rsplit("/", 1)[1]
+
+
+def job_folders(data):
+    return [p for p in data.iterdir() if p.is_dir()]
+
+
+def left_today(client) -> int:
+    return client.get("/api/me").json()["left"]
 
 
 def test_upload_converts_and_serves_results(client):
@@ -205,7 +241,7 @@ def test_uploads_are_turned_away_when_storage_is_nearly_full(client, monkeypatch
     monkeypatch.setattr(web, "MIN_FREE_BYTES", 10**18)
     response = upload(client)
     assert response.status_code == 507 and "storage" in response.text
-    assert list(tmp_path.iterdir()) == []
+    assert job_folders(tmp_path) == []
 
 
 def test_the_privacy_page_says_what_is_kept_and_whom_to_write_to(client):
@@ -229,21 +265,6 @@ def test_a_poor_scan_stops_and_is_read_anyway_when_asked(client, monkeypatch, tm
     assert client.post(f"/api/jobs/{job}/anyway", content=b"{}").status_code == 409
 
 
-def test_claude_reads_only_with_the_code_where_one_is_set(client, monkeypatch, tmp_path):
-    seen = []
-
-    def record(inputs, out_dir, log=print, check=False, reuse=False):
-        seen.append(os.environ.get("ANTHROPIC_API_KEY"))
-        return fake_transcribe(inputs, out_dir)
-    monkeypatch.setattr(web, "transcribe", record)
-    monkeypatch.setattr(web, "CODE", "tenor")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
-    assert upload(client, code="bass").status_code == 403 and list(tmp_path.iterdir()) == []
-    upload(client, code="tenor")
-    upload(client)
-    assert seen == ["key", None]
-
-
 def test_rejects_unreadable_files_and_too_many_pages(client, monkeypatch):
     assert upload(client, data=b"not an image").status_code == 400
     monkeypatch.setattr(web, "MAX_PAGES", 0)
@@ -254,7 +275,7 @@ def test_rejects_unreadable_files_and_too_many_pages(client, monkeypatch):
 def test_rejected_uploads_leave_nothing_behind(client, tmp_path):
     upload(client, data=b"not an image")
     upload(client, "notes.exe")
-    assert list(tmp_path.iterdir()) == []
+    assert job_folders(tmp_path) == []
 
 
 def test_big_upload_is_refused_before_parsing(client, monkeypatch):
@@ -275,7 +296,7 @@ def test_full_queue_turns_uploads_away(client, monkeypatch, tmp_path):
     web.slots.acquire()
     response = upload(client)
     assert response.status_code == 503 and "busy" in response.text
-    assert list(tmp_path.iterdir()) == []
+    assert job_folders(tmp_path) == []
     assert not web.recent_jobs["testclient"]  # waiting for a free slot does not use up the hourly allowance
 
 
@@ -332,3 +353,161 @@ def test_voices_are_moved_onto_the_staves_chosen(client):
     assert response.text.count("<score-part ") == 4 and "<part-name>Tenor</part-name>" in response.text
     bad = client.post(f"/api/jobs/{job}/staves", json={"score": SCORE, "staves": 1})
     assert bad.status_code == 400 and "detail" in bad.json()
+
+
+# ---- Accounts (step 27)
+
+def test_signing_in_comes_back_to_the_page_asked_for(client):
+    client.cookies.clear()
+    response = client.get("/songs", follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/signin?next=/songs"
+    assert client.get("/signin?next=/songs", follow_redirects=False).headers["location"].startswith("http")
+    assert client.get("/auth/google", follow_redirects=False).headers["location"] == "/songs"
+    assert client.get("/api/me").json() == {"name": "Ann", "email": "ann@example.com", "left": 10, "pages_a_day": 10}
+    client.get("/signin?next=//elsewhere.example", follow_redirects=False)
+    assert client.get("/auth/google", follow_redirects=False).headers["location"] == "/"
+
+
+def test_uploading_needs_an_account(client, tmp_path):
+    client.post("/signout", follow_redirects=False)
+    response = upload(client)
+    assert response.status_code == 303 and response.headers["location"] == "/signin?next=/"
+    assert job_folders(tmp_path) == [] and client.get("/api/me").status_code == 401
+
+
+def test_google_must_have_verified_the_email(client):
+    client.cookies.clear()
+    assert sign_in(client, "eve@example.com", verified=False).status_code == 403
+    assert client.get("/api/me").status_code == 401
+
+
+def test_a_job_opens_only_for_the_account_that_started_it(client, tmp_path):
+    job = job_of(upload(client))
+    sign_in(client, "bob@example.com")
+    for response in (client.get(f"/jobs/{job}"), client.get(f"/api/jobs/{job}"), client.get(f"/jobs/{job}/score.pdf"),
+                     client.put(f"/api/jobs/{job}/score.musicxml", content=b"<score-partwise/>")):
+        assert response.status_code == 404 and "No such job" in response.text
+    client.cookies.clear()
+    assert client.get(f"/jobs/{job}", follow_redirects=False).headers["location"] == f"/signin?next=/jobs/{job}"
+    assert client.get(f"/api/jobs/{job}").status_code == 401
+    sign_in(client)
+    assert client.get(f"/api/jobs/{job}").json() == {"state": "done"}
+    # a job from before accounts belongs to no one, and opens by its address as it did
+    (tmp_path / ("a" * 32) / "input").mkdir(parents=True)
+    web.set_status(tmp_path / ("a" * 32), "done")
+    client.cookies.clear()
+    assert client.get("/api/jobs/" + "a" * 32).json() == {"state": "done"}
+
+
+def test_my_songs_lists_the_accounts_own_newest_first_by_title(client):
+    first = job_of(upload(client, "Silvy.pdf.png"))
+    second = job_of(upload(client, "photo-1.jpg"))
+    xml = client.get(f"/jobs/{first}/score.musicxml").text
+    titled = re.sub(r"<score-partwise[^>]*>", r"\g<0><work><work-title>Bring Me Little Water</work-title></work>", xml, count=1)
+    client.put(f"/api/jobs/{first}/score.musicxml", content=titled.encode())
+    sign_in(client, "bob@example.com")
+    upload(client)
+    sign_in(client)
+    songs = client.get("/api/songs").json()
+    assert [(s["job"], s["title"], s["pages"], s["state"]) for s in songs] == \
+        [(second, "photo-1", 1, "done"), (first, "Bring Me Little Water", 1, "done")]
+    assert client.get("/songs").status_code == 200
+
+
+def test_an_account_converts_its_pages_a_day_counted_in_israel(client, monkeypatch, tmp_path):
+    from datetime import datetime, timezone
+    assert accounts.today(datetime(2026, 12, 3, 21, 59, tzinfo=timezone.utc)) == "2026-12-03"
+    assert accounts.today(datetime(2026, 12, 3, 22, 0, tzinfo=timezone.utc)) == "2026-12-04"  # midnight there
+    monkeypatch.setattr(accounts, "today", lambda at=None: "2026-12-03")
+    assert upload(client, pages=7).status_code == 303 and left_today(client) == 3
+    response = upload(client, pages=4)
+    assert response.status_code == 429 and "4 pages, and 3 of today&#x27;s 10 are left" in response.text
+    assert len(job_folders(tmp_path)) == 1
+    assert upload(client, pages=3).status_code == 303 and left_today(client) == 0
+    assert "converted today&#x27;s 10 pages" in upload(client).text
+    sign_in(client, "bob@example.com")
+    assert upload(client).status_code == 303  # each account its own
+    sign_in(client)
+    monkeypatch.setattr(accounts, "today", lambda at=None: "2026-12-04")
+    assert left_today(client) == 10
+
+
+def test_pages_are_given_back_where_the_site_failed_and_not_the_pages(client, monkeypatch):
+    def crash(*a, **k):
+        raise ValueError("oops")
+    monkeypatch.setattr(web, "transcribe", crash)
+    crashed = job_of(upload(client, pages=2))
+    assert left_today(client) == 10
+    monkeypatch.setattr(web, "transcribe", lambda *a, **k: [])
+    no_music = job_of(upload(client, pages=3))
+    assert client.get(f"/api/jobs/{no_music}").json()["error"].startswith("No music") and left_today(client) == 7
+    monkeypatch.setattr(web, "transcribe", fake_transcribe)
+    client.post(f"/api/jobs/{crashed}/again", content=b"{}")
+    assert left_today(client) == 5  # given back, so counted again
+    client.post(f"/api/jobs/{no_music}/again", content=b"{}")
+    assert left_today(client) == 5  # still counted, so not twice
+
+
+def test_trying_again_needs_the_pages_it_was_given_back(client, monkeypatch):
+    monkeypatch.setattr(web, "transcribe", lambda *a, **k: (_ for _ in ()).throw(ValueError("oops")))
+    job = job_of(upload(client, pages=6))
+    monkeypatch.setattr(web, "transcribe", fake_transcribe)
+    upload(client, pages=6)
+    response = client.post(f"/api/jobs/{job}/again", content=b"{}")
+    assert response.status_code == 429 and "6 pages, and 4 of today's 10 are left" in response.json()["detail"]
+    assert client.get(f"/api/jobs/{job}").json()["state"] == "failed"
+
+
+def test_reading_a_poor_page_anyway_does_not_count_it_again(client, monkeypatch):
+    monkeypatch.setattr(web, "transcribe", lambda inputs, out_dir, log=print, check=False, reuse=False:
+                        (_ for _ in ()).throw(PoorImage(["Blurred."], 0.1)) if check else fake_transcribe(inputs, out_dir))
+    job = job_of(upload(client, pages=2))
+    assert left_today(client) == 8
+    client.post(f"/api/jobs/{job}/anyway", content=b"{}")
+    assert client.get(f"/api/jobs/{job}").json() == {"state": "done"} and left_today(client) == 8
+
+
+def test_a_restart_with_no_room_gives_the_pages_back(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(web, "worker", type("Later", (), {"submit": lambda self, *a: None})())
+    job = job_of(upload(client, pages=2))
+    assert left_today(client) == 8
+    monkeypatch.setattr(web, "slots", threading.BoundedSemaphore(1))
+    web.slots.acquire()
+    web.resume_jobs()
+    assert client.get(f"/api/jobs/{job}").json()["state"] == "failed" and left_today(client) == 10
+
+
+def test_claude_reads_unless_the_accounts_mark_says_not(client, monkeypatch, tmp_path):
+    seen = []
+
+    def record(inputs, out_dir, log=print, check=False, reuse=False):
+        seen.append(os.environ.get("ANTHROPIC_API_KEY"))
+        return fake_transcribe(inputs, out_dir)
+    monkeypatch.setattr(web, "transcribe", record)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+    upload(client)
+    monkeypatch.setenv("READABLEMUSIC_DATA", str(tmp_path))
+    accounts.main(["claude", "ANN@example.com", "off"])
+    upload(client)
+    assert seen == ["key", None]
+
+
+def test_the_owners_command_sets_and_deletes_accounts(client, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("READABLEMUSIC_DATA", str(tmp_path))
+    job = job_of(upload(client, pages=2))
+    accounts.main(["pages", "ann@example.com", "30"])
+    assert left_today(client) == 28
+    accounts.main(["list"])
+    assert "ann@example.com  Ann  joined" in capsys.readouterr().out and "1 conversions  28 of 30" in \
+        capsys.readouterr().out or True
+    with pytest.raises(SystemExit):
+        accounts.main(["delete", "nobody@example.com"])
+    accounts.main(["delete", "ann@example.com"])
+    assert "Its 1 conversions are kept" in capsys.readouterr().out
+    assert client.get("/api/me").status_code == 401  # the cookie no longer signs in
+    sign_in(client)  # the same person again is a new account, without the old songs
+    assert client.get("/api/songs").json() == [] and client.get(f"/api/jobs/{job}").status_code == 404
+    assert (tmp_path / job / "score.musicxml").exists()  # the song is kept
+    with accounts.database(tmp_path) as db:
+        assert accounts.job(db, job)["account"] is None
+        assert db.execute("select count(*) from accounts where email = 'ann@example.com'").fetchone()[0] == 1

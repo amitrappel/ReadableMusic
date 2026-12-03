@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My songs · ReadableMusic</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main class="narrow">
+  <p><a href="/">ReadableMusic</a></p>
+  <h1>My songs</h1>
+  <div class="account"><a class="button primary" href="/">Upload pages</a>
+    <span id="who"></span>
+    <form method="post" action="/signout"><button type="submit" class="link">Sign out</button></form></div>
+  <p id="none" hidden>Nothing yet: what you convert is listed here.</p>
+  <ul id="songs" class="songs"></ul>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const STATES = {queued: "Waiting to start", running: "Converting", poor: "Waiting for your answer",
+                  failed: "Failed", done: "Ready"};
+  fetch("/api/me").then(r => r.ok ? r.json() : null).catch(() => null).then(me => {
+    if (me) $("who").textContent = `Signed in as ${me.name} ·`;
+  });
+  fetch("/api/songs").then(async r => {
+    if (r.status === 401) return location.assign("/signin?next=/songs");
+    const songs = await r.json();
+    $("none").hidden = songs.length > 0;
+    $("songs").replaceChildren(...songs.map(song => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = `/jobs/${song.job}`;
+      a.textContent = song.title;
+      a.dir = "auto";
+      const when = new Date(song.started).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
+      const about = document.createElement("span");
+      about.className = "small";
+      about.textContent = `${when} · ${song.pages} page${song.pages === 1 ? "" : "s"} · ${STATES[song.state] || ""}`;
+      li.append(a, about);
+      return li;
+    }));
+  });
+</script>
+</body>
+</html>

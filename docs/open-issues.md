@@ -181,8 +181,10 @@ the score out for a phone.
 - **The dashed upload box takes no dropped file** (from the code, not tried by hand): only
   the small "Choose Files" button does; a PDF dropped elsewhere in it is opened by the
   browser, away from the site.
-- **The page's address is the only way back to a result;** since step 26 the upload page
-  says so, and "My songs" (step 27) is to replace it.
+- **A song of more than 10 pages** is converted over days, in pieces that stay apart until
+  songs in parts are built (steps 30 and 31); the owner can give an account more pages.
+- **Google's sign-in page shows the site's address,** not its name, until Google reviews
+  the app's branding (deployment.md).
 - **Nothing says that notes are not corrected here,** nor where (MuseScore opens the
   MusicXML).
 - **The original is not shown** while the page asks to check the lyrics, though since step
@@ -200,8 +202,12 @@ the score out for a phone.
 - **Memory:** the second reading loads the pages again for its crops, which with a key
   briefly doubles the pages held on the server; memory on Railway has not been checked
   against the sizing table.
-- **No CAPTCHA and no volume:** a restart or redeploy loses jobs and results. See
+- **No CAPTCHA,** and a volume but no copy of it yet (step 28). See
   [deployment.md](deployment.md).
+- **Signing out** clears the cookie in that browser only: a copy of it signs in for 30 days
+  after it was last set, or until the account is deleted.
+- **The accounts command** needs the Railway CLI and an SSH key, not set up yet; the first
+  request to delete an account will need them.
 - **The command line's redirected output**, UTF-8 since 2026-12-01, was not tried in
   PowerShell.
 

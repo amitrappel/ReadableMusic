@@ -30,7 +30,7 @@ REUSE = False  # whether an answer kept in RECORD is given again, set by record(
 
 def available() -> bool:
     """Whether Claude may be asked: only with ANTHROPIC_API_KEY set, which the web app takes
-    away from a job without the access code."""
+    away from the jobs of an account whose mark says Claude does not read for it."""
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 

@@ -27,9 +27,11 @@ Decisions by the project owner:
   be rough ("quick and dirty") because the correction step follows.
 - **Free and open:** the code is public on GitHub under AGPL-3.0 (Audiveris's license),
   managed with uv. The site runs on Railway Hobby; Claude's reading is paid by the key's
-  owner and runs only with an access code.
-- **Accounts, kept songs, and songs uploaded in parts** (2026-12-03): planned, step by step;
-  see "Planned: accounts, kept songs and parts" below.
+  owner and runs for every account whose mark allows it, which is all of them unless the
+  owner turns one off.
+- **Accounts and kept songs** (steps 26 and 27): a Google account, 10 pages a day, every
+  upload and correction kept; see "The web app". **Songs uploaded in parts** (2026-12-03):
+  planned, step by step; see "Planned: accounts, kept songs and parts" below.
 
 ## A conversion, step by step
 
@@ -134,8 +136,9 @@ Decisions by the project owner:
 ## Claude's reading
 
 Claude (`claude-opus-5-5`, through `claude.py`) runs only with `ANTHROPIC_API_KEY`, and on
-the server only for jobs with the access code. Every step that asks it can fail without
-harm: the score then stays as Audiveris read it.
+the server for the jobs of accounts whose mark allows it (all, unless the owner turns one
+off). Every step that asks it can fail without harm: the score then stays as Audiveris read
+it. So when the key's monthly cap is reached, conversions go on without Claude.
 
 - Its answers come back as JSON in a fixed form. A system's reading uses a compact text
   format (`G4+B4 2~ [hamb'|march-], r 4t`), the same one Audiveris's draft is written in
@@ -182,10 +185,31 @@ harm: the score then stays as Audiveris read it.
 
 `readablemusic-web` (`web/`: FastAPI and plain HTML and JavaScript, no build step):
 
-- **Upload:** a PDF or images, or photos taken with the phone's camera, one per page; an
-  access code for Claude's reading. 50 MB and 30 pages at most, 10 jobs an hour from one
-  address, 5 waiting at once. The page says that what is uploaded and corrected is kept,
-  and that the result's address is the way back to it.
+- **Accounts** (step 27, `accounts.py`): uploading needs signing in with a Google account
+  whose email Google has verified, through Google's own page and back (Authlib; no Google
+  script on the site's pages). A signed cookie keeps the account's number, for 30 days
+  after the last visit; its key is made on the first start and kept on the volume. A SQLite file there,
+  `accounts.db`, holds each account (Google's number for it, email, name, the day it joined,
+  whether Claude reads for it, its pages a day) and each job it started (when, its pages,
+  the first file's name, the day its pages count on).
+  - **10 pages a day** for each account, unless the owner gives it another number. A day
+    runs from midnight to midnight in Israel; pages count when a conversion is accepted, and
+    an upload that would pass the day's number is refused, saying how many are left. A
+    failure gives them back, but where the pages hold no music; trying again counts them
+    again. A page stopped as poor stays counted, and reading it anyway does not count it
+    twice. Also 10 jobs an hour from one address and 5 waiting at once, as before.
+  - A job opens only for the account that started it (`job_dir`, which every route calls);
+    others are told there is no such job. Jobs from before accounts belong to no one and
+    open by their address, as they did.
+  - **My songs** (`/songs`) lists the account's conversions, newest first, named by the
+    score's title as last saved, else by the file uploaded.
+  - `readablemusic-accounts` is the owner's command: list the accounts, turn Claude off or
+    on for one, give one another number of pages a day, delete one. Deleting removes the
+    person (name, email, Google's number) and the count of their pages; their songs stay,
+    linked to no one, and open for no one.
+- **Upload:** a PDF or images, or photos taken with the phone's camera, one per page. 50 MB
+  and 30 pages at most. The page says that what is uploaded and corrected is kept, and that
+  the results are under My songs.
 - **Job page:** the steps done and the one running, with why it runs; a stop for a poor
   image, with the choice to upload another or read it anyway; a failure with the choice to
   try again.
@@ -219,24 +243,17 @@ harm: the score then stays as Audiveris read it.
   requests, so that nothing is paid twice. A job page open meanwhile says the site is
   restarting and waits.
 - With less than 500 MB free, uploads are turned away. The upload page says what is kept
-  and why, and links to a privacy page (`/privacy`).
+  and why, and links to a privacy page (`/privacy`): what is kept of an account and its
+  songs, who sees them, Google's part and Claude's, the one cookie, deleting an account.
 
 ## Planned: accounts, kept songs and parts (2026-12-03)
 
 Decided by the owner, item by item, and built one step at a time. As each step is built,
-its part moves into the sections above. Built: step 26, everything kept (see "The web app").
+its part moves into the sections above. Built: step 26, everything kept, and step 27,
+accounts (see "The web app").
 
-- **Accounts:**
-  - signing in with a verified Google account is required to upload, and any account may
-    convert;
-  - a user sees only their own songs, listed on a "My songs" page;
-  - Claude reads for every account for now, and each account has a mark that can turn it
-    off; the access code goes;
-  - **limits:** 10 pages a day for each user, where the day is a calendar day in Israel's
-    time, pages count when a conversion starts, and a failure on the site's side gives
-    them back; the limit on jobs waiting at once stays;
-  - converting more for a payment that covers costs (not for profit) and an admin page for
-    the owner come later.
+- **Accounts, later:** converting more for a payment that covers costs (not for profit),
+  and an admin page for the owner.
 - **Songs in parts:**
   - each conversion is a song with a title the user gives, and its pages may be uploaded
     in parts;
@@ -256,9 +273,8 @@ its part moves into the sections above. Built: step 26, everything kept (see "Th
   - a privacy page: what is kept and why, who sees it (the user and the owner), where
     (Railway, with a copy on Cloudflare), and the contact for questions, removal requests
     and deleting an account: amitrappel@gmail.com.
-- **Deleting an account,** asked for by email and done with a command, removes the person
-  (name, email, Google ID); their songs are kept, linked to no one. A single song is not
-  deleted, for now.
+- **Deleting:** an account is deleted with the owner's command (step 27); a single song is
+  not deleted, for now.
 - **Storage:**
   - a Railway volume holds the files and a small SQLite database beside them: under $1 a
     month up to Hobby's 5 GB, about 5,000 pages at about 1 MB a page;
@@ -272,7 +288,7 @@ The steps, each proposed in detail before it is built:
 | Step | What |
 |---|---|
 | 26 | Keep everything on a Railway volume; restart stopped jobs; the upload page says what is kept and why; a first privacy page (built) |
-| 27 | Google sign-in and "My songs"; 10 pages a day; the access code goes; the command that deletes an account |
+| 27 | Google sign-in and "My songs"; 10 pages a day; the access code goes; the command that deletes an account (built) |
 | 28 | The nightly copy to Cloudflare R2, and a restore tried |
 | 29 | Songs with titles; each job kept before then becomes a song of one part |
 | 30 | A later part converted with what the earlier ones showed: `eval/later.py`'s facts become an input of the conversion, and `later.py` uses that same code |
@@ -306,6 +322,7 @@ The steps, each proposed in detail before it is built:
 | `musicxml.py` | MusicXML helpers for ElementTree |
 | `engrave.py` | line breaks, and the PDF with Verovio |
 | `web/` | the web app |
+| `accounts.py` | the web app's accounts, their jobs and pages a day, in SQLite; the owner's command `readablemusic-accounts` |
 
 `parts.py`, `clefs.py`, `tidy.py`, the directions of `pagetext.py` and `chords.add_chords`
 work on music21's reading of Audiveris's export; the other steps edit the MusicXML with
@@ -354,8 +371,8 @@ ElementTree or as text.
   (`READABLEMUSIC_DATA` set to a scratch folder) whose job folders hold finished samples and
   hand-written `status.json` files for the other states: free, nothing converted (step 24).
 - `scripts/`: `fetch_tools.py` (Audiveris and OCR data for Windows), `try_server.sh` and
-  `measure_docker.sh` (a running server or a container), `compare_scores.py` (two
-  MusicXML results of one score).
+  `measure_docker.sh` (a running server or a container), `signin_cookie.py` (a sign-in for
+  a local server, without Google), `compare_scores.py` (two MusicXML results of one score).
 
 ## Choices
 
@@ -469,6 +486,9 @@ told in [history.md](history.md). The routine and checklist that apply them are 
   not in the container; work a restart stops starts again from what it kept, paying for
   nothing twice; and the pages a user has open wait through the restart instead of taking
   the host's error for the end of their job.
+- **Check who may open a thing where it is found** (step 27). Every route finds its job
+  through `job_dir`, so the check of its owner went there, and no route can forget it; one
+  that is turned away hears that there is no such job, not whose it is.
 
 ### Testing
 
@@ -502,3 +522,6 @@ told in [history.md](history.md). The routine and checklist that apply them are 
 
 - **Add up the figures, and say what was not checked** (tidy-up).
 - **Read a song's open issues against its output before reporting them** (round 16).
+- **Say what a failure does only after reading where it is caught** (step 27). The proposal
+  said that a used-up Claude key would fail every conversion; every step that asks Claude
+  catches its errors, and the conversion goes on without it.
