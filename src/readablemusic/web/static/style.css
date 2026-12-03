@@ -16,6 +16,9 @@ h1 { margin-bottom: 0.25rem; }
 a { color: var(--accent); }
 .small { font-size: 0.875rem; color: var(--muted); }
 .hints { color: var(--muted); padding-left: 1.2rem; }
+.prose { padding-bottom: 3rem; }
+.prose h2 { font-size: 1.1rem; margin: 1.5rem 0 0.25rem; }
+.prose p { margin: 0.25rem 0 0.75rem; }
 kbd { font: 0.8rem ui-monospace, monospace; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; background: var(--paper); }
 
 button, .button {

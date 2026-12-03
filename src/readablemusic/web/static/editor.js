@@ -660,7 +660,14 @@ async function poll() {
   const started = Date.now();
   const seen = [];  // the steps shown so far
   for (;;) {
-    const response = await fetch(`/api/jobs/${job}`);
+    // While the site restarts (an update) it does not answer, or its host answers for it;
+    // the conversion starts again once it is back, so the page waits and asks again.
+    const response = await fetch(`/api/jobs/${job}`).catch(() => null);
+    if (!response || [502, 503, 504].includes(response.status)) {
+      $("status").textContent = "The site is restarting; the conversion will go on…";
+      await new Promise(r => setTimeout(r, 5000));
+      continue;
+    }
     if (!response.ok) {
       return showFailure("This conversion is gone",
                          (await response.json().catch(() => ({}))).detail || "Unknown job", false);

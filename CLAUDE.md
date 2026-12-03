@@ -25,8 +25,8 @@ names for them, in the same change.
   owner's approval before doing it. Each approved step is one commit on the working branch
   (now `tidy-up`), ending with the line `Co-Authored-By: Claude Opus 5.5
   <noreply@anthropic.com>`. A large reorganisation is planned first.
-- **Never push without asking.** A push to `master` redeploys the site on Railway and loses
-  every running job and result.
+- **Never push without asking.** A push to `master` redeploys the site on Railway: it is
+  down for a short while, and the jobs running then start again (step 26).
 - **Never commit `.env`:** it holds the API key.
 - **Question the choice before building:** each task starts with a short research step
   that treats the recorded choices (Audiveris, Tesseract, Verovio, Claude's requests) as

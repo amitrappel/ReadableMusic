@@ -27,7 +27,7 @@ class Inline:
         fn(*args)
 
 
-def fake_transcribe(inputs, out_dir, log=print, check=False):
+def fake_transcribe(inputs, out_dir, log=print, check=False, reuse=False):
     note = m21.note.Note("C4", quarterLength=4)
     note.lyric = "hel"
     part = m21.stream.Part([m21.stream.Measure([note])])
@@ -111,7 +111,7 @@ def test_failure_message_hides_server_paths(client, monkeypatch):
 def test_a_failed_job_is_tried_again_as_it_was_asked(client, monkeypatch, tmp_path):
     asked = []
 
-    def fail_once(inputs, out_dir, log=print, check=False):
+    def fail_once(inputs, out_dir, log=print, check=False, reuse=False):
         asked.append(check)
         if len(asked) == 1:
             raise ValueError("oops")
@@ -133,7 +133,7 @@ def test_a_missing_job_is_a_page_in_the_browser(client):
 def test_the_page_is_told_each_step_and_why(client, monkeypatch):
     seen = []
 
-    def steps(inputs, out_dir, log=print, check=False):
+    def steps(inputs, out_dir, log=print, check=False, reuse=False):
         log("A message for the command line")
         log(Step("Recognising the music of 1 page", "Audiveris finds the notes."))
         seen.append(json.loads((out_dir / "status.json").read_text(encoding="utf-8")))
@@ -143,13 +143,79 @@ def test_the_page_is_told_each_step_and_why(client, monkeypatch):
     assert seen == [{"state": "running", "step": "Recognising the music of 1 page", "why": "Audiveris finds the notes."}]
 
 
-def test_inputs_are_deleted_after_a_successful_job(client, tmp_path):
+def test_a_finished_job_keeps_its_upload_and_run_but_not_its_page_images(client, monkeypatch, tmp_path):
+    def run(inputs, out_dir, log=print, check=False, reuse=False):
+        work = out_dir / "work"
+        (work / "claude").mkdir(parents=True)
+        for name in ("page.tif", "page.omr", "audiveris.log", "claude/system 1234.json"):
+            (work / name).write_text("x")
+        return fake_transcribe(inputs, out_dir)
+    monkeypatch.setattr(web, "transcribe", run)
+    job = tmp_path / upload(client).headers["location"].rsplit("/", 1)[1]
+    kept = {p.relative_to(job).as_posix() for p in job.rglob("*") if p.is_file()}
+    assert {"input/page-000.png", "work/page.omr", "work/audiveris.log", "work/claude/system 1234.json",
+            "converted.musicxml", "score.musicxml", "score.pdf"} <= kept
+    assert "work/page.tif" not in kept
+    assert (job / "converted.musicxml").read_bytes() == (job / "score.musicxml").read_bytes()
+
+
+def test_every_saved_score_is_kept_and_the_conversion_too(client, tmp_path):
     job = upload(client).headers["location"].rsplit("/", 1)[1]
-    assert not (tmp_path / job / "input").exists()
+    converted = (tmp_path / job / "converted.musicxml").read_text(encoding="utf-8")
+    xml = client.get(f"/jobs/{job}/score.musicxml").text
+    for word in ("hello", "hallo"):
+        assert client.put(f"/api/jobs/{job}/score.musicxml", content=xml.replace(">hel<", f">{word}<").encode()).status_code == 200
+    first, second = sorted((tmp_path / job / "versions").iterdir())
+    assert first.name.startswith("001 ") and second.name.startswith("002 ") and second.name.endswith(" UTC.musicxml")
+    assert ">hello<" in first.read_text(encoding="utf-8") and ">hallo<" in second.read_text(encoding="utf-8")
+    assert (tmp_path / job / "converted.musicxml").read_text(encoding="utf-8") == converted
+
+
+def test_a_restart_queues_stopped_jobs_again_in_order_with_their_answers(client, monkeypatch, tmp_path):
+    ran = []
+
+    def run(inputs, out_dir, log=print, check=False, reuse=False):
+        ran.append((out_dir.name, check, reuse))
+        return fake_transcribe(inputs, out_dir)
+    monkeypatch.setattr(web, "transcribe", run)
+    for k, (name, state) in enumerate([("b" * 32, "running"), ("a" * 32, "queued"), ("c" * 32, "done"),
+                                        ("d" * 32, "poor"), ("e" * 32, "failed")]):
+        (tmp_path / name / "input").mkdir(parents=True)
+        (tmp_path / name / "input" / "page-000.png").write_bytes(png())
+        os.utime(tmp_path / name / "input", (1000 + k, 1000 + k))  # the order they came in
+        web.set_status(tmp_path / name, state)
+    (tmp_path / ("a" * 32) / web.ANYWAY).touch()  # read anyway, so not checked again
+    web.resume_jobs()
+    assert ran == [("b" * 32, True, True), ("a" * 32, False, True)]
+    assert [client.get(f"/api/jobs/{c * 32}").json()["state"] for c in "abcde"] == \
+        ["done", "done", "done", "poor", "failed"]
+
+
+def test_a_restart_with_no_room_in_the_queue_asks_to_try_again(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(web, "slots", threading.BoundedSemaphore(1))
+    web.slots.acquire()
+    (tmp_path / ("a" * 32) / "input").mkdir(parents=True)
+    web.set_status(tmp_path / ("a" * 32), "running")
+    web.resume_jobs()
+    status = client.get("/api/jobs/" + "a" * 32).json()
+    assert status["state"] == "failed" and "try again" in status["error"] and status["check"] is True
+
+
+def test_uploads_are_turned_away_when_storage_is_nearly_full(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(web, "MIN_FREE_BYTES", 10**18)
+    response = upload(client)
+    assert response.status_code == 507 and "storage" in response.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_privacy_page_says_what_is_kept_and_whom_to_write_to(client):
+    page = client.get("/privacy").text
+    assert "kept" in page and "amitrappel@gmail.com" in page and "Anthropic" in page
+    assert 'href="/privacy"' in client.get("/").text
 
 
 def test_a_poor_scan_stops_and_is_read_anyway_when_asked(client, monkeypatch, tmp_path):
-    def poor(inputs, out_dir, log=print, check=False):
+    def poor(inputs, out_dir, log=print, check=False, reuse=False):
         if check:
             raise PoorImage(["Blurred."], 0.32)
         return fake_transcribe(inputs, out_dir)
@@ -159,13 +225,14 @@ def test_a_poor_scan_stops_and_is_read_anyway_when_asked(client, monkeypatch, tm
     assert (tmp_path / job / "input").is_dir()
     assert client.post(f"/api/jobs/{job}/anyway", content=b"{}").json() == {"queued": True}
     assert client.get(f"/api/jobs/{job}").json() == {"state": "done"}
+    assert (tmp_path / job / web.ANYWAY).exists()  # the choice is kept
     assert client.post(f"/api/jobs/{job}/anyway", content=b"{}").status_code == 409
 
 
 def test_claude_reads_only_with_the_code_where_one_is_set(client, monkeypatch, tmp_path):
     seen = []
 
-    def record(inputs, out_dir, log=print, check=False):
+    def record(inputs, out_dir, log=print, check=False, reuse=False):
         seen.append(os.environ.get("ANTHROPIC_API_KEY"))
         return fake_transcribe(inputs, out_dir)
     monkeypatch.setattr(web, "transcribe", record)

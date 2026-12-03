@@ -184,7 +184,8 @@ harm: the score then stays as Audiveris read it.
 
 - **Upload:** a PDF or images, or photos taken with the phone's camera, one per page; an
   access code for Claude's reading. 50 MB and 30 pages at most, 10 jobs an hour from one
-  address, 5 waiting at once.
+  address, 5 waiting at once. The page says that what is uploaded and corrected is kept,
+  and that the result's address is the way back to it.
 - **Job page:** the steps done and the one running, with why it runs; a stop for a poor
   image, with the choice to upload another or read it anyway; a failure with the choice to
   try again.
@@ -201,20 +202,30 @@ harm: the score then stays as Audiveris read it.
   new PDF. Downloads: MusicXML and PDF, named after the title as last saved ("All My
   Loving.pdf", `score` without one); a download with changes not yet saved saves them
   first, since the files are made on the server (step 24).
-- Each job runs in its own process, one at a time, and is deleted after 24 hours.
+- Each job runs in its own process, one at a time.
+- **Everything is kept** (step 26), on a Railway volume, so that users' corrections show
+  where the conversion misses. A job's folder holds:
+  - `input/`, the upload as sent;
+  - `work/`, the run: its logs, Audiveris's reading (`.omr`, `.mxl`) and Claude's answers
+    (`claude/`); not the page images (`.tif`), which the upload makes again for free;
+  - `converted.musicxml`, the conversion's own result, never changed;
+  - `score.musicxml` and `score.pdf`, the score as last saved;
+  - `versions/`, every score saved, numbered, with the time (`001 2026-12-03 11.13.01
+    UTC.musicxml`);
+  - `read anyway`, where the user chose to read pages the check found poor.
+- **Restarts:** jobs waiting or running when the site stops (an update) are queued again
+  when it starts, in the order they came, five at most (those beyond are marked failed,
+  to try again); Claude's answers kept in the run are given again for the very same
+  requests, so that nothing is paid twice. A job page open meanwhile says the site is
+  restarting and waits.
+- With less than 500 MB free, uploads are turned away. The upload page says what is kept
+  and why, and links to a privacy page (`/privacy`).
 
 ## Planned: accounts, kept songs and parts (2026-12-03)
 
 Decided by the owner, item by item, and built one step at a time. As each step is built,
-its part moves into the sections above.
+its part moves into the sections above. Built: step 26, everything kept (see "The web app").
 
-- **Everything is kept:**
-  - every upload, every run (its log, Audiveris's reading, Claude's answers), the first
-    result and every version the user saves, so that users' corrections show where the
-    conversion misses;
-  - the page images a run makes are not kept, since they are made again from the upload
-    for free;
-  - a job stopped by a redeploy starts again when the server is back.
 - **Accounts:**
   - signing in with a verified Google account is required to upload, and any account may
     convert;
@@ -237,7 +248,8 @@ its part moves into the sections above.
     differ;
   - the user sees, edits and downloads only the whole song; replacing a part replaces its
     measures, and the edits made in them.
-- **What the site says:**
+- **What the site says** (step 26 put up the upload page's words and a first privacy page;
+  each later step adds its part to them):
   - that uploads and corrections are kept and used to improve the conversion, with no
     opting out;
   - that uploaders must have the right to copy what they upload;
@@ -259,7 +271,7 @@ The steps, each proposed in detail before it is built:
 
 | Step | What |
 |---|---|
-| 26 | Keep everything on a Railway volume; restart stopped jobs; the upload page says what is kept and why; a first privacy page |
+| 26 | Keep everything on a Railway volume; restart stopped jobs; the upload page says what is kept and why; a first privacy page (built) |
 | 27 | Google sign-in and "My songs"; 10 pages a day; the access code goes; the command that deletes an account |
 | 28 | The nightly copy to Cloudflare R2, and a restore tried |
 | 29 | Songs with titles; each job kept before then becomes a song of one part |
@@ -453,6 +465,10 @@ told in [history.md](history.md). The routine and checklist that apply them are 
   A layout made for paper is kept for paper and for screens wide enough to show it at a
   readable size. On a phone, anything that runs past the screen's edge makes the browser
   zoom out and fire a resize: the edit box near the right edge did, and the redraw closed it.
+- **What the site keeps outlives the site's process** (step 26). Data lives on a volume,
+  not in the container; work a restart stops starts again from what it kept, paying for
+  nothing twice; and the pages a user has open wait through the restart instead of taking
+  the host's error for the end of their job.
 
 ### Testing
 

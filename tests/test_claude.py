@@ -35,6 +35,24 @@ def test_each_answer_is_kept_and_given_again_for_that_very_request_only(tmp_path
     assert Client.asked == 1
 
 
+def test_a_run_restarted_with_reuse_is_given_its_kept_answers_without_asking(tmp_path):
+    Client.asked = 0
+    claude.record(tmp_path / "claude")
+    try:
+        first = claude.answer(Client, request("Count the systems."), {"type": "object"}, 100, what="count")
+    finally:
+        claude.record(None)
+    claude.record(tmp_path / "claude", reuse=True)
+    try:
+        again = claude.answer(Client, request("Count the systems."), {"type": "object"}, 100, what="count")
+        assert Client.asked == 1 and again == (first[0], 0.0, first[2])  # nothing paid the second time
+        claude.answer(Client, request("Count the staves."), {"type": "object"}, 100, what="count")
+        assert Client.asked == 2  # a request not kept is asked
+    finally:
+        claude.record(None)
+    assert not claude.REUSE
+
+
 def test_no_answer_is_kept_outside_a_run(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     claude.answer(Client, request("Count the systems."), {"type": "object"}, 100)

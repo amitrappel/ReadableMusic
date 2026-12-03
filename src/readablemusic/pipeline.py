@@ -151,11 +151,13 @@ def _problems(reading: Reading | None, why: str) -> list[str]:
     return problems
 
 
-def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False) -> list[Path]:
+def transcribe(inputs: list[Path], out_dir: Path, log=print, check: bool = False, reuse: bool = False) -> list[Path]:
     """Recognise the pages in inputs and write one cleaned MusicXML per score Audiveris finds.
     With check, raise PoorImage instead where the pages look too poor to read well, before
-    Claude reads them. Claude's answers are kept in out_dir/work/claude, for eval/replay.py."""
-    claude.record(out_dir / "work" / "claude")
+    Claude reads them. Claude's answers are kept in out_dir/work/claude, for eval/replay.py;
+    with reuse, an answer kept there for the very same request is used instead of asking
+    again (a job the site restarts)."""
+    claude.record(out_dir / "work" / "claude", reuse)
     try:
         return _transcribe(inputs, out_dir, log, check)
     finally:

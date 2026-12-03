@@ -181,11 +181,12 @@ the score out for a phone.
 - **The dashed upload box takes no dropped file** (from the code, not tried by hand): only
   the small "Choose Files" button does; a PDF dropped elsewhere in it is opened by the
   browser, away from the site.
-- **The page's address is the only way back to a result,** and no page says so.
+- **The page's address is the only way back to a result;** since step 26 the upload page
+  says so, and "My songs" (step 27) is to replace it.
 - **Nothing says that notes are not corrected here,** nor where (MuseScore opens the
   MusicXML).
-- **The original is not shown** while the page asks to check the lyrics; the uploaded pages
-  are deleted when the conversion ends.
+- **The original is not shown** while the page asks to check the lyrics, though since step
+  26 the uploaded pages are kept beside the result.
 - **No undo,** but reloading the page before saving.
 
 ## The editor

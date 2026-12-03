@@ -2,7 +2,8 @@
 
 The app runs on [Railway](https://railway.com) (Hobby plan) from the `Dockerfile`, at
 https://readablemusic-production.up.railway.app. Railway rebuilds and redeploys on each
-push to `master`, and a redeploy loses running jobs and results (see below). Deploying
+push to `master`. Everything it keeps lives on a volume at `/data`, which outlives a
+redeploy; a job a redeploy stops starts again when the site is back (see below). Deploying
 only what is pushed also keeps the AGPL promise on the upload page: the source link shows
 what runs.
 
@@ -25,6 +26,22 @@ what runs.
    other jobs run as without a key. Make the key a separate one, in a workspace of its own in
    the Claude Console with a monthly spend limit, so that it can be capped and revoked alone.
    Without `READABLEMUSIC_CODE`, every job uses the key.
+6. Add the volume that keeps everything (step 26):
+   1. Open the project, so that its canvas with the service's box shows.
+   2. Press Ctrl+K (the command palette) and type `volume`, or right-click an empty part of
+      the canvas, and choose to create a volume.
+   3. When asked which service it is for, choose the app's service.
+   4. Set its mount path to `/data`: the image already keeps its data there
+      (`READABLEMUSIC_DATA=/data` in the `Dockerfile`).
+   5. In the service's Variables, add `RAILWAY_RUN_UID` = `0`. The image runs as a user
+      without root rights, and a volume belongs to root: without this the app cannot write
+      to it ([Railway's volume reference](https://docs.railway.com/volumes/reference)).
+   6. Railway asks to deploy the changes: deploy them. The volume appears beside the
+      service on the canvas.
+
+   Hobby's volume holds 5 GB, about 5,000 pages; it can be made larger while running, but
+   not smaller. A volume is mounted when the app starts, never during the build, so nothing
+   the `Dockerfile` writes to `/data` is on it.
 
 The image also needs everything the code loads at run time. OCR data is downloaded into
 `/opt/tessdata` (`eng` and `heb`). Without `heb`, the credits reader skips Hebrew instead
@@ -34,8 +51,14 @@ of failing, so a missing download shows only as worse results.
 
 - **Address:** the service's Settings, Networking, Public Networking.
 - **Deploys:** each push to `master` rebuilds and redeploys. The site switched over 73 s
-  after a push that changed no dependencies.
-- **Restart** (clears jobs, results and the hourly counts): open the service's Deployments,
+  after a push that changed no dependencies. With a volume, the old deployment stops before
+  the new one starts, so the site is down for a short while; a job page open meanwhile says
+  the site is restarting and waits. Jobs waiting or running start again, in the order they
+  came, using the answers Claude already gave them; five at most, and those beyond are
+  marked failed with "try again".
+- **Storage:** the volume's own page (click it on the canvas) shows how full it is. With
+  less than 500 MB free the site turns new uploads away and logs "Storage nearly full".
+- **Restart** (keeps the jobs and results; clears the hourly counts): open the service's Deployments,
   open the active deployment and press Ctrl+K, then choose restart. Railway shows a Restart
   button only on crashed deployments. Redeploy, in the deployment's ⋯ menu, also works.
 - **Memory and cost:** the service's metrics and the workspace's usage page. Memory on
@@ -65,8 +88,10 @@ $1.30 a month, so the $5 included in Hobby covers roughly 2,000 pages a month.
   and has no hard spending limit.
 - **Serverless stays off.** Railway sleeps a service 5 to 10 minutes after its last outbound
   traffic, which could stop a job whose user closed the tab.
-- **No volume.** Jobs live on the container's disk, so a restart or redeploy loses results
-  and running jobs. This is acceptable for now since results only last 24 hours anyway.
+- **A volume** (step 26, in place of none): everything users upload, convert and correct is
+  kept (design.md, "The web app"), and a volume keeps the files where the code already
+  writes them, at $0.15 a GB a month. A volume is no backup: a nightly copy to Cloudflare R2
+  is step 28 of the plan.
 - **No `railway.toml`.** Railway retires that format on 2026-12-01, and it finds the
   `Dockerfile` without one.
 
@@ -79,7 +104,8 @@ Set in `src/readablemusic/web/__init__.py`:
   Railway's edge overwrites).
 - Each job runs in its own process, so running out of memory costs that job only.
 - PDF pages are rendered at 100 megapixels at most, whatever size they declare.
-- Inputs are deleted when a job succeeds, and everything else after 24 hours.
+- Nothing is deleted (step 26); with less than 500 MB free on the volume, uploads are turned
+  away before a job fails for room.
 - Claude reads a job only with the access code (`READABLEMUSIC_CODE`). A wrong code counts
   as a conversion, so an address can guess 10 times an hour.
 

@@ -45,8 +45,8 @@ from ..reread import reread
 from ..staves import restaff
 
 STATIC = Path(__file__).parent / "static"
-DATA = Path(os.environ.get("READABLEMUSIC_DATA", "work/web"))
-KEEP_SECONDS = 24 * 3600
+DATA = Path(os.environ.get("READABLEMUSIC_DATA", "work/web"))  # a Railway volume on the site; nothing is deleted
+MIN_FREE_BYTES = 500_000_000  # less free on DATA turns new uploads away, before a job fails for room
 MAX_UPLOAD_BYTES = 50_000_000
 MAX_SCORE_BYTES = 20_000_000
 MAX_PAGES = 30
@@ -56,6 +56,7 @@ SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 CODE = os.environ.get("READABLEMUSIC_CODE", "")
 CLAUDE = "claude"  # in a job's folder where Claude may read it
+ANYWAY = "read anyway"  # in a job's folder where its user chose to read pages the check found poor
 
 app = FastAPI(title="ReadableMusic")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -96,7 +97,7 @@ async def limit_body(request: Request, call_next):
 
 def job_dir(job: str) -> Path:
     if not JOB_ID.fullmatch(job) or not (DATA / job).is_dir():
-        raise HTTPException(404, "No such job: results are kept for 24 hours, and lost when the site is updated.")
+        raise HTTPException(404, "No such job. Check the address: each conversion has its own.")
     return DATA / job
 
 
@@ -113,29 +114,32 @@ def isolated(fn, *args):
         return pool.submit(fn, *args).result()
 
 
-def convert(folder: Path, inputs: list[Path], check: bool, claude: bool) -> None:
+def convert(folder: Path, inputs: list[Path], check: bool, claude: bool, again: bool = False) -> None:
+    """The conversion's own result is kept as converted.musicxml, and score.musicxml is the
+    score as last saved. Run again after a restart, it is given the answers Claude gave it."""
     if not claude:
         os.environ.pop("ANTHROPIC_API_KEY", None)  # in the job's own process
 
     def log(message) -> None:  # the steps, for the job's page
         if isinstance(message, Step):
             set_status(folder, "running", step=message.what, why=message.why)
-    results = transcribe(inputs, folder, log=log, check=check)
+    results = transcribe(inputs, folder, log=log, check=check, reuse=again)
     if not results:
         raise RuntimeError("No music was recognised on these pages.")
-    shutil.copy(results[0], folder / "score.musicxml")
+    results[0].replace(folder / "converted.musicxml")
+    shutil.copy(folder / "converted.musicxml", folder / "score.musicxml")
     log(Step("Printing the PDF", "Verovio engraves the finished score, ready to print or to correct here."))
     to_pdf(folder / "score.musicxml", folder / "score.pdf")
 
 
-def run_job(folder: Path, inputs: list[Path], check: bool = True) -> None:
+def run_job(folder: Path, inputs: list[Path], check: bool = True, again: bool = False) -> None:
+    """Convert; the upload and the run are kept (its log, Audiveris's reading, Claude's
+    answers), but for the page images, which the upload makes again for free."""
     set_status(folder, "running")
     start = time.time()
     try:
-        isolated(convert, folder, inputs, check, (folder / CLAUDE).exists())
+        isolated(convert, folder, inputs, check, (folder / CLAUDE).exists(), again)
         set_status(folder, "done")
-        shutil.rmtree(folder / "input", ignore_errors=True)  # the corrections only need the score
-        shutil.rmtree(folder / "work", ignore_errors=True)
         print(f"Job {folder.name} done in {time.time() - start:.0f} s", flush=True)
     except PoorImage as e:  # the input stays for an answer
         set_status(folder, "poor", problems=e.problems, cost=e.cost)
@@ -152,21 +156,39 @@ def run_job(folder: Path, inputs: list[Path], check: bool = True) -> None:
             error = str(e) if type(e) is RuntimeError else f"Recognition failed ({type(e).__name__})."
         set_status(folder, "failed", error=error, check=check)
     finally:
+        for image in (folder / "work").glob("*.tif"):
+            image.unlink(missing_ok=True)
         slots.release()
 
 
-def remove_old_jobs() -> None:
-    if not DATA.is_dir():
-        return
-    for folder in DATA.iterdir():
-        if folder.is_dir() and time.time() - folder.stat().st_mtime > KEEP_SECONDS:
-            shutil.rmtree(folder, ignore_errors=True)
+def resume_jobs() -> None:
+    """Queue again, in the order they came, the jobs a restart or redeploy stopped; their
+    answers from Claude are used again, so that a restart does not pay for them twice."""
+    stopped = []
+    for folder in DATA.iterdir() if DATA.is_dir() else []:
+        try:
+            state = json.loads((folder / "status.json").read_text(encoding="utf-8"))["state"]
+        except (OSError, ValueError, KeyError):
+            continue
+        if state in ("queued", "running") and (folder / "input").is_dir():
+            stopped.append(folder)
+    for folder in sorted(stopped, key=lambda f: (f / "input").stat().st_mtime):
+        check = not (folder / ANYWAY).exists()
+        if not slots.acquire(blocking=False):
+            set_status(folder, "failed", error="The site restarted while this conversion waited. Please try again.",
+                       check=check)
+            continue
+        set_status(folder, "queued")
+        print(f"Job {folder.name} queued again after a restart", flush=True)
+        worker.submit(run_job, folder, sorted((folder / "input").iterdir()), check, True)
 
 
-def remove_old_jobs_forever() -> None:
-    while True:
-        remove_old_jobs()
-        time.sleep(3600)
+def storage_full() -> bool:
+    DATA.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(DATA).free
+    if free < MIN_FREE_BYTES:
+        print(f"Storage nearly full: {free // 1_000_000} MB free; uploads are turned away", flush=True)
+    return free < MIN_FREE_BYTES
 
 
 def client_address(request: Request) -> str:
@@ -209,11 +231,19 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/privacy")
+def privacy():
+    return FileResponse(STATIC / "privacy.html")
+
+
 @app.post("/jobs")
 async def create_job(files: list[UploadFile], request: Request, code: str = Form("")):
     address = client_address(request)
     if too_many_jobs(address):
         raise HTTPException(429, f"At most {JOBS_PER_HOUR} conversions an hour; please try again later.")
+    if storage_full():
+        raise HTTPException(507, "The site's storage is nearly full, so no new conversion can start. "
+                                 "Please try again later.")
     claude = not CODE or hmac.compare_digest(code.encode(), CODE.encode())
     if code and not claude:
         recent_jobs[address].append(time.time())  # a guess counts as a conversion
@@ -265,6 +295,7 @@ def read_anyway(job: str):
     """Convert the pages of a job stopped as too poor to read well, as they are."""
     folder = job_dir(job)
     requeue(folder, "poor")
+    (folder / ANYWAY).touch()  # the choice, for a restart and for whoever studies the job
     worker.submit(run_job, folder, sorted((folder / "input").iterdir()), False)
     return {"queued": True}
 
@@ -317,14 +348,25 @@ async def save_score(job: str, request: Request):
     def engrave() -> None:  # the file keeps the PDF's lines, which edits may have moved
         tmp.write_text(line_breaks(data.decode("utf-8")), encoding="utf-8")
         to_pdf(tmp, folder / "edited.pdf")
-    try:
-        async with engraving:
+    async with engraving:  # also keeps two saves of one job from taking the same version number
+        try:
             await run_in_threadpool(engrave)
-    except (ValueError, ParseError) as e:
-        raise HTTPException(400, str(e))
-    tmp.replace(folder / "score.musicxml")
-    (folder / "edited.pdf").replace(folder / "score.pdf")
+        except (ValueError, ParseError) as e:
+            raise HTTPException(400, str(e))
+        tmp.replace(folder / "score.musicxml")
+        (folder / "edited.pdf").replace(folder / "score.pdf")
+        keep_version(folder)
     return {"saved": True}
+
+
+def keep_version(folder: Path) -> None:
+    """Every score saved is kept, numbered, with the time it was saved: set against
+    converted.musicxml, the users' corrections show where the conversion misses."""
+    versions = folder / "versions"
+    versions.mkdir(exist_ok=True)
+    number = len(list(versions.glob("*.musicxml"))) + 1
+    stamp = time.strftime("%Y-%m-%d %H.%M.%S", time.gmtime())
+    shutil.copy(folder / "score.musicxml", versions / f"{number:03} {stamp} UTC.musicxml")
 
 
 @app.post("/api/jobs/{job}/reread")
@@ -365,5 +407,5 @@ async def restaff_score(job: str, request: Request):
 
 def main() -> None:
     import uvicorn
-    threading.Thread(target=remove_old_jobs_forever, daemon=True).start()
+    resume_jobs()
     uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8000")))

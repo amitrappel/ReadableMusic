@@ -1772,3 +1772,51 @@ design.md, "Planned: accounts, kept songs and parts". What informed them:
   conversion, said plainly, with no opting out. Deleting an account removes the person and
   keeps the songs, linked to no one: privacy law protects the name and the email, and the
   music says nothing about who uploaded it. The contact is the owner's address.
+
+## Step 26: everything kept, on a volume (2026-12-03)
+
+The first step of the plan. A finished job had kept only its result, every job was deleted
+after 24 hours, and each redeploy wiped them all, running jobs included. Now nothing is
+deleted:
+- a job keeps its upload, its run (logs, Audiveris's reading, Claude's answers), the
+  conversion's own result (`converted.musicxml`, never changed), and every score saved,
+  numbered with its time (`versions/`);
+- it does not keep the page images the run makes. They are made again from the upload for
+  free, and in the 25 sample runs they were 29 of the 43 MB.
+
+On Railway the data goes on a volume at `/data`.
+
+A job that a restart or redeploy stops is queued again when the site starts, in the order
+the jobs came. It is given the answers Claude already gave it for the very same requests,
+so a restart pays for nothing twice. The pipeline takes this as `reuse`, which only the
+site's restart sets; the test tools' paid runs still ask afresh.
+
+Found on the way: a job page open during a redeploy took the host's 503 for the end of the
+job ("This conversion is gone") and stopped asking. Now it says the site is restarting,
+and waits.
+
+With less than 500 MB free, uploads are turned away. The upload page says what is kept and
+why. A first privacy page (`/privacy`) says only what is true now: what is kept and why;
+who sees it; that Claude's reading sends page images to Anthropic's API; where the data
+is; the right to copy; and the owner's address.
+
+Checked:
+- **Unit tests:** 6 more (208). A finished job keeps its upload and run without the page
+  images; each save is a numbered version while the conversion's result stays as it was;
+  stopped jobs restart in order, the one read anyway unchecked, and finished, poor and
+  failed jobs are left alone; with no room in the queue, a restart asks to try again;
+  uploads are turned away when storage is nearly full; a restarted run is given its kept
+  answers and asks only for the others.
+- **Locally, free:** a real conversion (Mamma Mia, pages 1-2, without Claude) was stopped
+  while Audiveris read it, by killing the server and its processes as a redeploy would.
+  Started again, the server queued it again ("queued again after a restart"), and it
+  finished in 74 s. The folder held the upload, the logs, Audiveris's reading,
+  `converted.musicxml` equal to the score, and no `.tif`. A save made `versions/001 ...`
+  with the edit, and `converted.musicxml` was unchanged.
+- **In the browser:** the upload and privacy pages at desktop and phone widths. A job page
+  given two 503s and a dropped connection said "The site is restarting", then opened the
+  score.
+
+The pipeline's steps did not change, but for the reuse that only a restart sets, so the
+samples were not replayed. Not checked: the volume on Railway itself, which waits for the
+owner to add it (deployment.md, "Setting it up", 6).

@@ -25,6 +25,7 @@ MAX_IMAGE_BYTES = 3_500_000  # the API takes 5 MB an image after base64
 CURSIVE = ("Hebrew written by hand is often in cursive script, whose letters look unlike printed ones "
            '(a cursive alef is drawn much like "lc"): read it as such.')
 RECORD: Path | None = None  # the folder each answer is kept in, set by record()
+REUSE = False  # whether an answer kept in RECORD is given again, set by record()
 
 
 def available() -> bool:
@@ -40,10 +41,11 @@ def client(timeout: float):
     return anthropic.Anthropic(timeout=timeout)
 
 
-def record(folder: Path | None) -> None:
-    """Keep every answer from now on in folder (made at the first); None keeps none."""
-    global RECORD
-    RECORD = folder
+def record(folder: Path | None, reuse: bool = False) -> None:
+    """Keep every answer from now on in folder (made at the first); None keeps none. With
+    reuse, an answer already kept there for the very same request is given without asking."""
+    global RECORD, REUSE
+    RECORD, REUSE = folder, reuse and folder is not None
 
 
 def image_block(img: Image.Image, max_zoom: float = math.inf) -> dict:
@@ -66,6 +68,10 @@ def answer(client, messages: list[dict], schema: dict, max_tokens: int,
            what: str = "answer") -> tuple[dict | None, float, str]:
     """Claude's answer in the form of schema (None unless it finished), its cost in dollars,
     and why it stopped; what names the question in the file the answer is kept in."""
+    if REUSE:
+        got, _, stop = recorded(RECORD, client, messages, schema, max_tokens, what)
+        if stop != "not recorded":
+            return got, 0.0, stop  # paid for before
     response = client.messages.create(model=MODEL, max_tokens=max_tokens, messages=messages,
                                       output_config={"format": {"type": "json_schema", "schema": schema}})
     cost = (response.usage.input_tokens * PRICE[0] + response.usage.output_tokens * PRICE[1]) / 1e6
