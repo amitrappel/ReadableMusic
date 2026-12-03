@@ -28,6 +28,8 @@ Decisions by the project owner:
 - **Free and open:** the code is public on GitHub under AGPL-3.0 (Audiveris's license),
   managed with uv. The site runs on Railway Hobby; Claude's reading is paid by the key's
   owner and runs only with an access code.
+- **Accounts, kept songs, and songs uploaded in parts** (2026-12-03): planned, step by step;
+  see "Planned: accounts, kept songs and parts" below.
 
 ## A conversion, step by step
 
@@ -200,6 +202,69 @@ harm: the score then stays as Audiveris read it.
   Loving.pdf", `score` without one); a download with changes not yet saved saves them
   first, since the files are made on the server (step 24).
 - Each job runs in its own process, one at a time, and is deleted after 24 hours.
+
+## Planned: accounts, kept songs and parts (2026-12-03)
+
+Decided by the owner, item by item, and built one step at a time. As each step is built,
+its part moves into the sections above.
+
+- **Everything is kept:**
+  - every upload, every run (its log, Audiveris's reading, Claude's answers), the first
+    result and every version the user saves, so that users' corrections show where the
+    conversion misses;
+  - the page images a run makes are not kept, since they are made again from the upload
+    for free;
+  - a job stopped by a redeploy starts again when the server is back.
+- **Accounts:**
+  - signing in with a verified Google account is required to upload, and any account may
+    convert;
+  - a user sees only their own songs, listed on a "My songs" page;
+  - Claude reads for every account for now, and each account has a mark that can turn it
+    off; the access code goes;
+  - **limits:** 10 pages a day for each user, where the day is a calendar day in Israel's
+    time, pages count when a conversion starts, and a failure on the site's side gives
+    them back; the limit on jobs waiting at once stays;
+  - converting more for a payment that covers costs (not for profit) and an admin page for
+    the owner come later.
+- **Songs in parts:**
+  - each conversion is a song with a title the user gives, and its pages may be uploaded
+    in parts;
+  - a later part is converted with what the song's earlier parts showed, as the user last
+    saved them: the time signature, part names, credits, the clefs where the staves are
+    the same, whether the PDF is a notation program's, and the bar numbers (what
+    `eval/later.py` does for tests);
+  - it is joined to the end of the song, staff by staff, matched by name where the staves
+    differ;
+  - the user sees, edits and downloads only the whole song; replacing a part replaces its
+    measures, and the edits made in them.
+- **What the site says:**
+  - that uploads and corrections are kept and used to improve the conversion, with no
+    opting out;
+  - that uploaders must have the right to copy what they upload;
+  - a privacy page: what is kept and why, who sees it (the user and the owner), where
+    (Railway, with a copy on Cloudflare), and the contact for questions, removal requests
+    and deleting an account: amitrappel@gmail.com.
+- **Deleting an account,** asked for by email and done with a command, removes the person
+  (name, email, Google ID); their songs are kept, linked to no one. A single song is not
+  deleted, for now.
+- **Storage:**
+  - a Railway volume holds the files and a small SQLite database beside them: under $1 a
+    month up to Hobby's 5 GB, about 5,000 pages at about 1 MB a page;
+  - a nightly copy to Cloudflare R2 (free up to 10 GB) survives anything that happens to
+    Railway;
+  - dropped: R2 alone, where every file is copied up and down and the database needs a
+    home of its own.
+
+The steps, each proposed in detail before it is built:
+
+| Step | What |
+|---|---|
+| 26 | Keep everything on a Railway volume; restart stopped jobs; the upload page says what is kept and why; a first privacy page |
+| 27 | Google sign-in and "My songs"; 10 pages a day; the access code goes; the command that deletes an account |
+| 28 | The nightly copy to Cloudflare R2, and a restore tried |
+| 29 | Songs with titles; each job kept before then becomes a song of one part |
+| 30 | A later part converted with what the earlier ones showed: `eval/later.py`'s facts become an input of the conversion, and `later.py` uses that same code |
+| 31 | Parts joined into one song, in the editor and the downloads |
 
 ## Modules
 

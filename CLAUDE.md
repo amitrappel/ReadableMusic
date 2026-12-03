@@ -33,9 +33,13 @@ names for them, in the same change.
   hypotheses. Prefer quick and simple solutions, lyrics above all: the browser corrects them.
 - **Make the app catch what can be seen.** When a mistake can be seen by eye, ask why the
   app's own steps did not catch it, and make them; never correct an output by hand.
-- **The app takes each upload as a song of its own** (2026-12-02): it remembers nothing
-  between uploads. What earlier pages teach about a later one is used in the test tools
-  only (`eval/later.py`).
+- **A song is uploaded in parts under its title** (2026-12-03, in place of "each upload a
+  song of its own"): a later part is converted with what the song's earlier parts showed,
+  as the user last saved them, and joined to the song; only the whole song is shown. Until
+  steps 30 and 31 are built, the test tools do this (`eval/later.py`) and the app does not.
+- **Keep everything users upload, convert and correct** (2026-12-03): their corrections
+  show where the conversion misses. See "Planned: accounts, kept songs and parts" in
+  `docs/design.md`, built one step at a time.
 
 ## Money
 

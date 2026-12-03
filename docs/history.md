@@ -1739,3 +1739,36 @@ Checked in headless Edge, on a local server holding every sample's output (23):
 Tests: 202 pass; none were added, since the change is in the browser's script. The
 pipeline did not change, so the samples were not replayed. Not checked: a real phone, a
 real finger, iOS Safari's own resizes.
+
+## The plan for accounts, kept songs and parts (2026-12-03)
+
+After trying the site, the owner asked for three things:
+- everything uploaded, converted and corrected is kept, to learn where the conversion
+  misses;
+- users sign in with a verified Google account and reach everything they converted;
+- each conversion has a title, under which a song is uploaded in parts.
+
+They were gone through item by item. The decisions, and the steps that build them, are in
+design.md, "Planned: accounts, kept songs and parts". What informed them:
+
+- **Parts.** Round 17's twelve page 3s, read alone, had no time signature and bars from 1
+  on all twelve, wrong part names on six, no beams on seven, and five of ten notation-program
+  PDFs taken for scans. About $1.45 of the $2.46 asked again what page 1 had told. With
+  pages 1-2's facts (`eval/later.py`, step 22) all of these came right. Carrying facts needs
+  care: page 1's clefs carried to a page 3 with other staves put Michtav le-achi's solo an
+  octave high. The owner chose to carry the facts and join the parts into one song, and to
+  show only the whole song. That replaced the rule of 2026-12-02, that the app takes each
+  upload as a song of its own, which held while the app could not know which uploads belong
+  together.
+- **Accounts.** Sign-in is required, so that every song has an owner and the code has one
+  path. Any verified account may convert. The owner chose to let Claude read for every
+  account for now, at about 20 cents a page on the samples, and set a limit of 10 pages a
+  day for each user; paying for more, to cover costs, comes later.
+- **Storage.** A sample's run takes 1 to 5 MB for one or two pages, about 2 MB of it the
+  page images the run makes, which can be made again from the upload; without them, about
+  1 MB a page. Railway volumes cost $0.15 a GB a month, with 5 GB at most on Hobby;
+  Cloudflare R2 is free up to 10 GB. The volume holds the data, and R2 holds a nightly copy.
+- **What the site says.** Uploads and corrections are kept and used to improve the
+  conversion, said plainly, with no opting out. Deleting an account removes the person and
+  keeps the songs, linked to no one: privacy law protects the name and the email, and the
+  music says nothing about who uploaded it. The contact is the owner's address.
